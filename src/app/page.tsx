@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { IntakeForm } from "@/components/intake/IntakeForm";
 import { IntakeFormValues, DEFAULT_INTAKE_VALUES } from "@/lib/schemas/intake";
 import { TheaterView } from "@/components/theater/TheaterView";
@@ -268,6 +269,18 @@ function HomeContent() {
     setIsDrawerOpen(true);
   };
 
+  if (viewMode === "theater") {
+    return <TheaterView sessionId={sessionId} useMock={useMockStream}
+      onExit={() => setViewMode("welcome")}
+      onRevealComplete={() => setViewMode("multiverse")}
+      onOpenTimeline={storyId => {
+        setSelectedTimelineId(storyId);
+        setSelectedQuarter(20);
+        setIsDrawerOpen(true);
+        setViewMode("multiverse");
+      }} />;
+  }
+
   return (
     <main className="min-h-screen flex flex-col justify-between p-4 sm:p-6 md:p-10 max-w-7xl mx-auto selection:bg-emerald-500/20">
       {/* Top Header */}
@@ -290,15 +303,6 @@ function HomeContent() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {viewMode === "theater" && (
-            <button
-              type="button"
-              onClick={() => setViewMode("multiverse")}
-              className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition"
-            >
-              Skip to Tree Canvas →
-            </button>
-          )}
 
           {viewMode === "multiverse" && (
             <button
@@ -378,6 +382,7 @@ function HomeContent() {
               </button>
 
               <div className="flex items-center gap-2">
+                <Link href="/theater?scenario=quarter" className="text-xs text-emerald-300 underline underline-offset-4">Watch a recorded quarter</Link>
                 <button
                   type="button"
                   onClick={() => handleStartPreset("startup")}
@@ -437,24 +442,6 @@ function HomeContent() {
           </section>
         )}
 
-        {/* VIEW 3: Multiverse Theater Live Simulation Stage */}
-        {viewMode === "theater" && (
-          <section className="py-2 w-full" data-testid="theater-stage-section">
-            <TheaterView
-              sessionId={sessionId}
-              useMock={useMockStream}
-              onRevealComplete={() => {
-                setViewMode("multiverse");
-              }}
-              onOpenTimeline={(storyId) => {
-                setSelectedTimelineId(storyId);
-                setSelectedQuarter(20);
-                setIsDrawerOpen(true);
-                setViewMode("multiverse");
-              }}
-            />
-          </section>
-        )}
 
         {/* VIEW 4: Interactive Multiverse Tree Canvas HUD */}
         {viewMode === "multiverse" && simData && (

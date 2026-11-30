@@ -1,0 +1,47 @@
+.village-shell {
+  position: fixed; inset: 0; z-index: 30; isolation: isolate;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #1b2d29; color: #f2efdf; font: 14px/1.45 system-ui, sans-serif;
+}
+.village-header, .village-controls, .village-tools, .village-time { display: flex; align-items: center; gap: .5rem; }
+.village-header { padding: .65rem clamp(.7rem, 2vw, 2rem); background: #192a26; }
+.village-header h1 { font-size: clamp(.95rem, 2.2vw, 1.3rem); font-weight: 650; margin-right: .6rem; }
+.village-status { margin-left: auto; color: #c0d3b9; font-size: .8rem; }
+.village-shell :is(button, select, summary), .village-header a {
+  background: #30443e; border: 1px solid #4a5c53; color: #f3efde;
+  border-radius: .4rem; cursor: pointer; padding: .32rem .65rem; font: inherit;
+}
+.village-shell :is(button, summary):hover { background: #40574e; }
+.village-shell :focus-visible { outline: 2px solid #f3d394; outline-offset: 2px; }
+.village-header select { max-width: 32vw; }
+.village-field { min-height: 0; position: relative; overflow: hidden; }
+.village-stage, .village-stage canvas { width: 100%; height: 100%; display: block; }
+.village-stage canvas { image-rendering: pixelated; }
+.village-tools { position: absolute; top: .65rem; left: .65rem; flex-wrap: wrap; font-size: .8rem; }
+.village-inspector, .village-caption, .village-log > div, .village-results {
+  background: #20342ff5; border: 1px solid #647767; border-radius: .65rem;
+  color: #f3efde; box-shadow: 0 4px 16px #15221e40;
+}
+.village-field:has(.village-inspector) { display: grid; grid-template-columns: minmax(0, 1fr) min(260px, 30%); }
+.village-inspector { align-self: stretch; padding: .95rem; overflow: auto; min-height: 0; }
+.village-inspector h2 { font-weight: 650; font-size: 1.05rem; padding-right: 2rem; }
+.village-inspector p { margin-top: .5rem; overflow-wrap: anywhere; }
+.village-close { float: right; }
+.village-caption { position: absolute; bottom: .7rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 85%; padding: .5rem .9rem; }
+.village-dock { padding: .65rem clamp(.7rem, 2vw, 2rem) max(.65rem, env(safe-area-inset-bottom)); background: #192a26; }
+.village-time { font: 500 .8rem system-ui, sans-serif; gap: 1rem; white-space: nowrap; }
+.village-time input { flex: 1; min-width: 0; accent-color: #c9c991; }
+.village-controls { margin-top: .5rem; flex-wrap: wrap; font-size: .8rem; }
+.village-log > div { position: absolute; z-index: 2; right: .7rem; bottom: 6.7rem; width: min(420px, 94vw); max-height: 50dvh; overflow: auto; padding: .65rem; }
+.village-results { position: absolute; inset: .75rem; overflow: auto; padding: 1rem; }
+.village-framing { margin-left: auto; font-size: .72rem; color: #b7c6b8; }
+@media (max-width: 650px) {
+  .village-header { flex-wrap: wrap; gap: .3rem; }
+  .village-header select { order: 4; max-width: 100%; }
+  .village-tools { right: .65rem; }
+  .village-field:has(.village-inspector) { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .village-inspector { max-height: 26dvh; padding: .45rem .8rem; }
+  .village-inspector p { margin-top: .15rem; }
+  .village-field:has(.village-inspector) .village-caption { display: none; }
+  .village-framing { display: none; }
+}

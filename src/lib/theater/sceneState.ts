@@ -284,7 +284,7 @@ function computeVisualTiers(initialSavings: number, currentSavings: number, stat
  * Pure state transition reducer.
  * Applies a single scene line to produce the next SceneState.
  */
-export function reduceSceneState(state: SceneState, rawLine: string | ParsedSceneLine): SceneState {
+export function reduceSceneState(state: SceneState, rawLine: string | ParsedSceneLine, eventIndex?: number): SceneState {
   let parsed: ParsedSceneLine | null = null;
 
   if (typeof rawLine === "string") {
@@ -314,12 +314,12 @@ export function reduceSceneState(state: SceneState, rawLine: string | ParsedScen
   const tickerText = renderTickerText(parsed);
   if (tickerText) {
     nextState.ticker.unshift({
-      id: `tick_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id: eventIndex === undefined ? `tick_${Date.now()}_${Math.random().toString(36).substring(2, 6)}` : `event_${eventIndex}`,
       text: tickerText,
       storyId,
       scope: scope.raw,
       verb,
-      timestamp: Date.now(),
+      timestamp: eventIndex ?? Date.now(),
     });
     // Keep last 150 ticker items
     if (nextState.ticker.length > 150) {
@@ -444,7 +444,7 @@ export function reduceSceneState(state: SceneState, rawLine: string | ParsedScen
       const inc = Number(args.inc) || 0;
       const exp = Number(args.exp) || 0;
       const evc = Number(args.evc) || 0;
-      const cash1 = Number(args.cash1) || cash0;
+      const cash1 = Number.isFinite(Number(args.cash1)) ? Number(args.cash1) : cash0;
 
       if (nextState.stories[storyId]) {
         const story = nextState.stories[storyId];
@@ -650,7 +650,7 @@ export function reduceSceneState(state: SceneState, rawLine: string | ParsedScen
 
     case "END": {
       if (!storyId) break;
-      const finalCash = Number(args.cash) || nextState.stories[storyId]?.currentSavings || 0;
+      const finalCash = Number.isFinite(Number(args.cash)) ? Number(args.cash) : nextState.stories[storyId]?.currentSavings ?? 0;
       const finalSt = (args.st || "thriving") as "thriving" | "plateau" | "struggling" | "burnout";
 
       if (nextState.stories[storyId]) {

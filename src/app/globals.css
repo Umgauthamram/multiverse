@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/theater/village.css";
 
 @theme {
   --font-poppins: var(--font-poppins), sans-serif;
