@@ -1,12 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/simulate/stream/[id]/route";
 import * as sceneStore from "@/lib/scene/sceneStore";
 import * as mongodb from "@/lib/db/mongodb";
 import { Db } from "mongodb";
+import { streamManager } from "@/lib/simulation/streamManager";
 
 describe("Phase 2: SSE Scene Stream & Cursor Resumption", () => {
   const sessionId = "sess_sse_test_100";
+  afterEach(() => vi.useRealTimers());
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -14,6 +16,7 @@ describe("Phase 2: SSE Scene Stream & Cursor Resumption", () => {
     // Mock MongoDB steps query to avoid missing MONGODB_URI warning
     vi.spyOn(mongodb, "getDb").mockResolvedValue({
       collection: vi.fn(() => ({
+        findOne: vi.fn().mockResolvedValue({ status: "running" }),
         find: vi.fn(() => ({
           sort: vi.fn().mockReturnThis(),
           toArray: vi.fn().mockResolvedValue([]),
@@ -94,6 +97,35 @@ describe("Phase 2: SSE Scene Stream & Cursor Resumption", () => {
     reader?.cancel();
   });
 
+  it("does not treat FINISH inside a diary as terminal", async () => {
+    vi.spyOn(sceneStore, "readLinesAfter").mockResolvedValueOnce({
+      lines: ['@S1/Q1 SAY who=you text="FINISH the project next quarter"'], nextCursor:"speech", ops:[],
+    });
+    const response = await GET(new NextRequest(`http://localhost/api/simulate/stream/${sessionId}`), { params:Promise.resolve({id:sessionId}) });
+    const reader = response.body!.getReader(), decoder = new TextDecoder();
+    let received = "";
+    while (!received.includes("event: scene")) received += decoder.decode((await reader.read()).value);
+    streamManager.emitComplete(sessionId, { status:"completed" });
+    expect(decoder.decode((await reader.read()).value)).toContain("simulation_complete");
+    await reader.cancel();
+  });
+  it("serializes slow database polls and cleans up when a reader cancels", async () => {
+    vi.useFakeTimers();
+    let resolveRead: ((value: sceneStore.ReadLinesResult) => void) | undefined;
+    const read = vi.spyOn(sceneStore, "readLinesAfter")
+      .mockResolvedValueOnce({ lines:[], nextCursor:null, ops:[] })
+      .mockImplementation(() => new Promise(resolve => { resolveRead = resolve; }));
+    const response = await GET(new NextRequest(`http://localhost/api/simulate/stream/${sessionId}?playback=ordered`),
+      { params:Promise.resolve({id:sessionId}) });
+    const reader = response.body!.getReader();
+    await reader.read();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+    await reader.cancel();
+    resolveRead!({ lines:[], nextCursor:null, ops:[] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
   it("automatically closes stream after FINISH line is delivered", async () => {
     vi.spyOn(sceneStore, "readLinesAfter").mockResolvedValueOnce({
       lines: ["@* FINISH"],

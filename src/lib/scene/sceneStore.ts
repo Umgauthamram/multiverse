@@ -6,6 +6,7 @@
 
 import { Db, Collection, ObjectId } from "mongodb";
 import { getDb } from "@/lib/db/mongodb";
+import { createHash } from "node:crypto";
 
 export interface SceneOpDocument {
   _id?: ObjectId;
@@ -15,6 +16,7 @@ export interface SceneOpDocument {
   idx: number;
   line: string;
   createdAt: Date;
+  quarterSize?: number;
 }
 
 export interface AppendSceneLineInput {
@@ -22,6 +24,8 @@ export interface AppendSceneLineInput {
   quarter?: number;
   idx?: number;
   line: string;
+  quarterSize?: number;
+  eventKey?: string;
 }
 
 export interface ReadLinesResult {
@@ -80,7 +84,7 @@ export async function appendLines(
   const operations = lines.map((item, index) => {
     const storyId = item.storyId ?? "*";
     const quarter = item.quarter ?? 0;
-    const idx = item.idx ?? (quarter === 0 ? Date.now() + index : index);
+    const idx = storyId === "*" ? -createHash("sha256").update(item.eventKey ?? item.line).digest().readUIntBE(0, 6)-1 : item.idx ?? index;
 
     return {
       updateOne: {
@@ -92,6 +96,7 @@ export async function appendLines(
             quarter,
             idx,
             line: item.line,
+            ...(item.quarterSize === undefined ? {} : { quarterSize: item.quarterSize }),
           },
           $setOnInsert: {
             createdAt: now,
@@ -122,6 +127,7 @@ export function decodeCursor(cursor: string): { createdAt: Date; id: ObjectId | 
     const decoded = Buffer.from(cursor, "base64").toString("utf-8");
     const [timeStr, idStr] = decoded.split("|");
     const createdAt = new Date(timeStr);
+    if (!Number.isFinite(createdAt.getTime())) return null;
     const id = idStr && ObjectId.isValid(idStr) ? new ObjectId(idStr) : null;
     return { createdAt, id };
   } catch {

@@ -145,6 +145,15 @@ describe("Phase 2: Scene Store MongoDB Layer", () => {
     expect(storedDocs[0].line).toBe(linePayload[0].line);
   });
 
+  it("gives retried global operations stable identities even when a caller supplies a new wall-clock index", async () => {
+    await appendLines("retry", [{ storyId:"*", idx:100, line:"@* NARRATE phase=digest" }], mockDb);
+    await appendLines("retry", [{ storyId:"*", idx:200, line:"@* NARRATE phase=digest" }], mockDb);
+    expect(storedDocs).toHaveLength(1);
+    expect(storedDocs[0].idx).toBeLessThan(0);
+    await appendLines("retry", [{ storyId:"S1", quarter:1, idx:0, line:"@S1/Q1 DONE", quarterSize:1 }], mockDb);
+    const calls = vi.mocked(mockCol.bulkWrite!).mock.calls;
+    expect(JSON.stringify(calls.at(-1))).toContain('"quarterSize":1');
+  });
   it("encodes and decodes cursor tokens correctly", () => {
     const id = new ObjectId();
     const doc: SceneOpDocument = {

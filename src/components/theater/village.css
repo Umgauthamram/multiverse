@@ -29,6 +29,7 @@
 .village-close { float: right; }
 .village-caption { position: absolute; bottom: .7rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 85%; padding: .5rem .9rem; }
 .village-dock { padding: .65rem clamp(.7rem, 2vw, 2rem) max(.65rem, env(safe-area-inset-bottom)); background: #192a26; }
+.village-computation { color: #bdc9b4; font-size: .72rem; margin-bottom: .35rem; }
 .village-time { font: 500 .8rem system-ui, sans-serif; gap: 1rem; white-space: nowrap; }
 .village-time input { flex: 1; min-width: 0; accent-color: #c9c991; }
 .village-controls { margin-top: .5rem; flex-wrap: wrap; font-size: .8rem; }

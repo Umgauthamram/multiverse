@@ -16,6 +16,7 @@ export type Entity = "resident" | "cipher" | "home" | "office" | "workplace" | "
 type CameraTarget = Entity | "overview";
 interface Props {
   seconds: RefObject<number>;
+  animationSeconds: RefObject<number>;
   storyId?: string;
   journal: VillagePlayback;
   onActivityChange: (description: string | null) => void;
@@ -119,7 +120,10 @@ export function VillageStage(props: Props) {
       }
       for (const actor of actors) {
         const atlas = atlases.get(actor.id);
-        if (atlas) drawAtlasCharacter(ctx, atlas, actor.x, actor.y, actor.activity, actor.facing, time, actor.selected, reducedMotion);
+        const waiting = time >= journal.duration && !journal.moments.at(-1)?.state.isFinished;
+        const activity = waiting && actor.activity === "walk" ? "idle" : actor.activity;
+        const frameTime = waiting ? latest.current.animationSeconds.current : time;
+        if (atlas) drawAtlasCharacter(ctx, atlas, actor.x, actor.y, activity, actor.facing, frameTime, actor.selected, reducedMotion);
       }
       id = requestAnimationFrame(draw);
     };

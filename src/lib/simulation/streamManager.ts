@@ -8,7 +8,8 @@ export type StreamEventType =
   | "simulation_complete"
   | "error"
   | "heartbeat"
-  | "scene";
+  | "scene"
+  | "scene_history";
 
 export interface StreamMessage {
   event: StreamEventType;

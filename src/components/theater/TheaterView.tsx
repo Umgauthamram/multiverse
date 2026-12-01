@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createMockSceneStream, type DemoScenario } from "@/lib/scene/mockSceneStream";
 import { VillagePlayback } from "@/lib/theater/villagePlayback";
+import { OrderedSceneBuffer } from "@/lib/theater/orderedSceneBuffer";
+import { subscribeSceneStream } from "@/lib/scene/subscribeSceneStream";
 import { quarterRecording } from "@/lib/theater/quarterRecording";
 import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
 import { VillageStage, type Entity } from "./VillageStage";
@@ -41,6 +43,8 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const [duration, setDuration] = useState(0);
   const [index, setIndex] = useState(0);
   const seconds = useRef(0);
+  const animationSeconds = useRef(0);
+  const [computation, setComputation] = useState({ done: 0, total: 80, waiting: "session metadata", issue: null as string | null, checkpointReplay: false });
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [manual, setManual] = useState(false);
@@ -65,13 +69,25 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   }, []);
 
   useEffect(() => {
-    const log = new VillagePlayback();
+    const buffer = new OrderedSceneBuffer();
     seconds.current = 0;
+    const changed = () => {
+      setJournal(buffer.journal);
+      setDuration(buffer.journal.duration);
+      setComputation({ done: buffer.computed, total: buffer.total, waiting: buffer.waitingFor, issue: buffer.issue ?? buffer.failure, checkpointReplay: buffer.checkpointReplay });
+    };
     const append = (lines: string[], excerpt = false) => {
-      log.append(lines);
-      setJournal(log);
-      setDuration(log.duration);
-      if (excerpt) setRecording(true);
+      if (excerpt) {
+        const log = new VillagePlayback();
+        log.append(lines);
+        setJournal(log);
+        setDuration(log.duration);
+        setRecording(true);
+      } else {
+        buffer.ingestLines(lines);
+        buffer.historyReady();
+        changed();
+      }
     };
     if (demo) {
       const scenario = new URLSearchParams(window.location.search).get("scenario");
@@ -81,38 +97,16 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       }
       return createMockSceneStream({ sessionId: sessionId ?? "village-preview", scenario: scenario as DemoScenario ?? "normal" }).subscribe(append);
     }
-    let cursor = "";
-    let retry: ReturnType<typeof setTimeout>;
-    let source: EventSource;
-    const connect = () => {
-      const url = new URL(streamUrl ?? `/api/simulate/stream/${sessionId}`, window.location.href);
-      if (cursor) url.searchParams.set("after", cursor);
-      source = new EventSource(url);
-      source.onopen = () => setDisconnected(false);
-      source.addEventListener("scene", (e) => {
-        let batch;
-        try { batch = JSON.parse(e.data); } catch { return; }
-        if (!Array.isArray(batch?.lines) || !batch.lines.every((line: unknown) => typeof line === "string")) return;
-        if (batch.cursor && batch.cursor === cursor) return;
-        append(batch.lines);
-        cursor = batch.cursor || cursor;
-        if (log.moments.at(-1)?.state.isFinished) source.close();
-      });
-      source.onerror = () => {
-        source.close();
-        setDisconnected(true);
-        retry = setTimeout(connect, 1500);
-      };
-    };
-    connect();
-    return () => { clearTimeout(retry); source.close(); };
+    return subscribeSceneStream(sessionId!, streamUrl, buffer, changed, setDisconnected);
   }, [demo, sessionId, streamUrl]);
 
   useEffect(() => {
     if (!playing) return;
     let id = 0, previous = performance.now();
     const tick = (now: number) => {
-      seconds.current = Math.min(journal.duration, seconds.current + Math.min(0.1, (now-previous)/1000)*speed);
+      const delta = Math.min(0.1, Math.max(0, (now-previous)/1000));
+      seconds.current = Math.min(journal.duration, seconds.current+delta*speed);
+      animationSeconds.current += delta;
       previous = now;
       setIndex(journal.indexAt(seconds.current));
       if (seconds.current === journal.duration && (recording || journal.moments.at(-1)?.state.isFinished)) {
@@ -148,6 +142,8 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     event?.verb === "SAY" ? story?.lastDiary : event?.verb === "ROLL" ? story?.currentEvent?.title : null;
   const recordedCash = journal.moments.slice(0, index+1).some(m =>
     m.event?.scope.storyId === storyId && (m.event?.verb === "CALC" || m.event?.verb === "END"));
+  const playbackStatus = disconnected ? "Reconnecting" : state.isFinished ? "Simulation complete" :
+    index === journal.moments.length-1 ? `Computing ${computation.waiting}` : "Playing recorded events";
   return <div className={`village-shell ${className ?? ""}`} data-testid="theater-view">
     <header className="village-header">
       <h1>Multiverse Theater</h1>
@@ -157,12 +153,12 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
         {!story && <option value="">Neighborhoods</option>}
         {Object.values(state.stories).map(s => <option key={s.storyId} value={s.storyId}>{s.storyId} · {s.label}</option>)}
       </select>
-      <span className="village-status">{recording ? "Recorded demo · Q1" : demo ? "Demo playback" : disconnected ? "Reconnecting" :
-        state.isFinished ? "Simulation complete" : index === journal.moments.length-1 ? "Computing" : "Playing recorded events"}</span>
+      <span className="village-status">{recording ? "Recorded demo · Q1" : `${demo ? "Demo · " : ""}${playbackStatus}`}</span>
       {onExit ? <button onClick={onExit}>Exit</button> : <Link href="/">Exit</Link>}
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
       <VillageStage seconds={seconds} storyId={storyId} journal={journal} target={camera}
+        animationSeconds={animationSeconds}
         onActivityChange={setVisualActivity} selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
       <div className="village-tools">
         <button onClick={() => select(null)}>Overview</button>
@@ -198,6 +194,11 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       </div>}
     </section>
     <footer className="village-dock">
+      {!recording && <p className="village-computation" role="status">
+        Computed {computation.done}/{computation.total} quarters · Presented {state.progress.done}/{computation.total}
+        {computation.checkpointReplay && " · Recorded quarter checkpoints"}
+        {computation.issue && ` · ${computation.issue}`}
+      </p>}
       <label className="village-time">Quarter {quarter} · Month {quarter*3}
         <input aria-label="Event timeline" type="range" min={0} max={journal.moments.length-1} value={index}
           onChange={e => { setPlaying(false); seek(Number(e.target.value)); }} />
@@ -213,7 +214,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
         <select aria-label="Playback speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
           {[0.5, 1, 2, 5, 10].map(n => <option key={n} value={n}>{n}×</option>)}
         </select>
-        <button disabled={!duration} onClick={() => { seek(journal.moments.length-1); setPlaying(true); }}>Latest</button>
+        <button disabled={!duration} onClick={() => { seek(journal.moments.length-1); setPlaying(true); }}>Return to live</button>
         {state.isFinished && <button onClick={() => setCards(true)}>Life Cards</button>}
         <details className="village-log"><summary>Agent activity</summary><div>
           <p>{Object.values(state.agents).map(a => a.name).join(" · ")}</p>

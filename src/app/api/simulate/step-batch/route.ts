@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
     for (let q = payload.startQuarter; q <= payload.endQuarter; q++) {
       const quarterSceneOps: AppendSceneLineInput[] = [];
       let stageIdx = 0;
+      let fallbackIdx = 0;
 
       const onStage = async (stage: QuarterStage) => {
         let lines: string[] = [];
@@ -152,7 +153,7 @@ export async function POST(req: NextRequest) {
         quarterSceneOps.push({
           storyId: "*",
           quarter: 0,
-          idx: Date.now() + stageIdx++,
+          eventKey: `${payload.timelineId}/Q${q}/fallback/${fallbackIdx++}`,
           line: formatLine(rerouteLine),
         });
       };
@@ -191,7 +192,7 @@ export async function POST(req: NextRequest) {
         quarterSceneOps.push({
           storyId: "*",
           quarter: 0,
-          idx: Date.now() + stageIdx++,
+          eventKey: `${payload.timelineId}/Q${q}/progress`,
           line: formatLine(progressLine),
         });
       } catch {
@@ -200,7 +201,9 @@ export async function POST(req: NextRequest) {
 
       // Write compiled Scene lines to scene_ops in Mongo
       try {
-        await appendLines(payload.sessionId, quarterSceneOps);
+        const quarterSize = quarterSceneOps.filter(op => op.storyId === payload.timelineId && op.quarter === q).length;
+        await appendLines(payload.sessionId, quarterSceneOps.map(op =>
+          op.storyId === payload.timelineId && op.quarter === q ? { ...op, quarterSize } : op));
       } catch (sceneErr) {
         console.warn(`[StepBatch] sceneStore append error for Q${q}:`, sceneErr);
       }

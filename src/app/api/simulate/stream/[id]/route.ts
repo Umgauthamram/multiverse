@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { formatSSE, streamManager } from "@/lib/simulation/streamManager";
 import { getDb } from "@/lib/db/mongodb";
 import { readLinesAfter } from "@/lib/scene/sceneStore";
+import { parseLine } from "@/lib/scene/sceneLanguage";
 
 /**
  * Server-Sent Events (SSE) Route Handler
@@ -12,6 +13,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ): Promise<Response> {
   const { id: sessionId } = await params;
+  const orderedPlayback = req.nextUrl.searchParams.get("playback") === "ordered";
 
   if (!sessionId) {
     return new Response(
@@ -24,6 +26,7 @@ export async function GET(
   }
 
   const encoder = new TextEncoder();
+  let cancelStream = () => {};
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -63,6 +66,7 @@ export async function GET(
         if (pollInterval) clearInterval(pollInterval);
         if (heartbeatInterval) clearInterval(heartbeatInterval);
         unsubscribe();
+        req.signal.removeEventListener("abort", cancelStream);
       };
 
       // 2. Subscribe to live simulation events immediately (fast path, avoids race conditions)
@@ -72,8 +76,7 @@ export async function GET(
         },
         onComplete: (summary) => {
           safeEnqueue(formatSSE("simulation_complete", summary));
-          cleanup();
-          safeClose();
+          if (!orderedPlayback) { cleanup(); safeClose(); }
         },
         onError: (err) => {
           safeEnqueue(
@@ -81,29 +84,37 @@ export async function GET(
               message: err instanceof Error ? err.message : String(err),
             })
           );
-          cleanup();
-          safeClose();
+          if (!orderedPlayback) { cleanup(); safeClose(); }
         },
       });
 
-      // 3. Replay historical steps already persisted in MongoDB
-      try {
-        const db = await getDb();
-        const stepsCol = db.collection("timeline_steps");
-        const existingSteps = await stepsCol
-          .find({ sessionId })
-          .sort({ quarter: 1, month: 1 })
-          .toArray();
+      cancelStream = () => { cleanup(); safeClose(); };
+      req.signal.addEventListener("abort", cancelStream, { once: true });
+      let historyStatus: string | undefined;
+      const replayQuarterHistory = async () => {
+        try {
+          const db = await getDb();
+          const stepsCol = db.collection("timeline_steps");
+          const existingSteps = await stepsCol
+            .find({ sessionId })
+            .sort({ quarter: 1, month: 1 })
+            .toArray();
 
-        for (const step of existingSteps) {
-          safeEnqueue(formatSSE("quarter_step", step));
+          for (const step of existingSteps) {
+            safeEnqueue(formatSSE("quarter_step", step));
+          }
+          if (orderedPlayback) {
+            const simulation = await db.collection("simulations").findOne({ sessionId }, { projection: { status: 1 } });
+            historyStatus = simulation?.status;
+          }
+        } catch (dbErr) {
+          console.warn(
+            `[SSE Stream] Warning: Failed to query historical steps for session ${sessionId}:`,
+            dbErr
+          );
         }
-      } catch (dbErr) {
-        console.warn(
-          `[SSE Stream] Warning: Failed to query historical steps for session ${sessionId}:`,
-          dbErr
-        );
-      }
+      };
+      await replayQuarterHistory();
 
       // 4. Scene Language replay and polling with ?after= support
       let currentCursor: string | null = null;
@@ -114,33 +125,58 @@ export async function GET(
         currentCursor = req.nextUrl?.searchParams?.get("after") || null;
       }
 
+      let polling = false;
+      let lastReconcile = Date.now();
+      let historySent = false;
       const checkSceneOps = async () => {
-        if (isClosed) return;
+        if (isClosed || polling) return;
+        polling = true;
         try {
-          const result = await readLinesAfter(sessionId, currentCursor, 100);
+          if (orderedPlayback && Date.now()-lastReconcile >= 10000) {
+            await replayQuarterHistory();
+            currentCursor = null;
+            historySent = false;
+            lastReconcile = Date.now();
+          }
+          let more = true;
+          while (more && !isClosed) {
+            const previousCursor = currentCursor;
+            const result = await readLinesAfter(sessionId, currentCursor, 100);
 
-          if (result && result.lines && result.lines.length > 0) {
-            safeEnqueue(
-              formatSSE("scene", {
-                cursor: result.nextCursor,
-                lines: result.lines,
-              })
-            );
-            currentCursor = result.nextCursor;
+            if (result && result.lines && result.lines.length > 0) {
+              safeEnqueue(
+                formatSSE("scene", {
+                  cursor: result.nextCursor,
+                  lines: result.lines,
+                  ...(orderedPlayback ? { operations: result.ops.map(op => ({
+                    id: `${op.sessionId}/${op.storyId}/${op.quarter}/${op.idx}`,
+                    line: op.line, storyId: op.storyId, quarter: op.quarter, idx: op.idx,
+                    ...(op.quarterSize === undefined ? {} : { quarterSize: op.quarterSize }),
+                  })) } : {}),
+                })
+              );
+              currentCursor = result.nextCursor;
 
-            // Check if FINISH line was emitted
-            if (result.lines.some((l) => l.includes("FINISH"))) {
-              cleanup();
-              safeClose();
+              // Check if FINISH line was emitted
+              if (!orderedPlayback && result.lines.some(line => parseLine(line)?.verb === "FINISH")) {
+                cleanup();
+                safeClose();
+              }
             }
+            more = orderedPlayback && !!result?.nextCursor && result.nextCursor !== previousCursor && result.lines.length === 100;
+          }
+          if (orderedPlayback && !isClosed && !historySent) {
+            safeEnqueue(formatSSE("scene_history", { cursor: currentCursor, status: historyStatus }));
+            historySent = true;
           }
         } catch {
           // If Mongo is offline in unit tests, gracefully bypass polling
-        }
+        } finally { polling = false; }
       };
 
       // Initial scene replay
       await checkSceneOps();
+      if (isClosed) return;
 
       // Poll scene ops every 500ms to catch lines from different serverless worker instances
       pollInterval = setInterval(() => {
@@ -153,11 +189,9 @@ export async function GET(
       }, 15000);
 
       // Clean up when client disconnects
-      req.signal.addEventListener("abort", () => {
-        cleanup();
-        safeClose();
-      });
+      if (req.signal.aborted) cancelStream();
     },
+    cancel() { cancelStream(); },
   });
 
   return new Response(stream, {
