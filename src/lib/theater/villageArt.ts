@@ -1,4 +1,4 @@
-import { mapHeight, mapWidth, TILE, village } from "./village";
+import { TILE, village } from "./village";
 
 type Brush = (x: number, y: number, w: number, h: number, color: string) => void;
 function brush(ctx: CanvasRenderingContext2D, x: number, y: number): Brush {
@@ -49,10 +49,10 @@ function furniture(tile: string, b: Brush) {
   }
 }
 
-export function paintVillage(ctx: CanvasRenderingContext2D) {
-  ctx.canvas.width = mapWidth;
-  ctx.canvas.height = mapHeight;
-  village.forEach((row, y) => [...row].forEach((tile, x) => {
+export function paintVillage(ctx: CanvasRenderingContext2D, tiles: readonly string[] = village) {
+  ctx.canvas.width = tiles[0].length * TILE;
+  ctx.canvas.height = tiles.length * TILE;
+  tiles.forEach((row, y) => [...row].forEach((tile, x) => {
     const b = brush(ctx, x * TILE, y * TILE);
     const noise = (x * 31 + y * 17) % 13;
     if ("T,g".includes(tile)) {
@@ -64,9 +64,9 @@ export function paintVillage(ctx: CanvasRenderingContext2D) {
       }
     } else if (tile === "~") {
       b(0, 0, 16, 16, "#74a7a1");
-      if (village[y-1]?.[x] !== "~") { b(0,0,16,2,"#697e55"); b(1,2,14,1,"#c3c692"); }
+      if (tiles[y-1]?.[x] !== "~") { b(0,0,16,2,"#697e55"); b(1,2,14,1,"#c3c692"); }
       if (row[x-1] !== "~") b(0,0,2,16,"#84995f");
-      if (village[y+1]?.[x] !== "~") b(0,14,16,2,"#a9bb7f");
+      if (tiles[y+1]?.[x] !== "~") b(0,14,16,2,"#a9bb7f");
       b(noise, 5, 4, 1, "#9cc4b6"); b(12-noise, 11, 4, 1, "#649a97");
     } else if ("=+".includes(tile)) {
       b(0, 0, 16, 16, "#ceba90");
@@ -86,8 +86,8 @@ export function paintVillage(ctx: CanvasRenderingContext2D) {
       }
       if (tile === "r") {
         b(0, 0, 16, 16, "#bc8069");
-        if (village[y-1]?.[x] !== "r") b(0,1,16,2,"#e4b68b");
-        if (village[y+1]?.[x] !== "r") b(0,13,16,2,"#e4b68b");
+        if (tiles[y-1]?.[x] !== "r") b(0,1,16,2,"#e4b68b");
+        if (tiles[y+1]?.[x] !== "r") b(0,13,16,2,"#e4b68b");
         if (row[x-1] !== "r") b(1,0,2,16,"#e4b68b");
         if (row[x+1] !== "r") b(13,0,2,16,"#e4b68b");
         b(6,7,4,2,"#daab82"); b(7,6,2,4,"#daab82");

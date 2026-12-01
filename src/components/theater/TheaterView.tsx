@@ -24,6 +24,7 @@ export interface TheaterViewProps {
 
 const titles: Record<Entity, string> = {
   home: "Garden house", office: "Agent headquarters", resident: "Resident", cipher: "CIPHER",
+  workplace: "Workplace", neighborhood: "Neighborhood",
 };
 
 export function TheaterView(props: TheaterViewProps) {
@@ -48,7 +49,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const [quiet, setQuiet] = useState(false);
   const moment = journal.moments[index] ?? journal.moments[0];
   const { state, event } = moment;
-  const storyId = manual && branch && state.stories[branch] ? branch : moment.storyId;
+  const storyId = manual && branch ? branch : moment.storyId;
   const story = storyId ? state.stories[storyId] : undefined;
 
   useEffect(() => {
@@ -128,9 +129,9 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     setIndex(next);
     setCards(false);
   }
-  function select(entity: Entity | null) {
+  function select(entity: Entity | null, selectedStoryId?: string) {
     setManual(true);
-    setBranch(storyId);
+    setBranch(selectedStoryId ?? storyId);
     setSelection(entity);
   }
   const working = event?.verb === "CALC";
@@ -145,7 +146,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     <header className="village-header">
       <h1>Multiverse Theater</h1>
       <select aria-label="Neighborhood" value={story?.storyId ?? ""} onChange={e => {
-        setManual(true); setBranch(e.target.value); setSelection("home");
+        setManual(true); setBranch(e.target.value); setSelection("neighborhood");
       }}>
         {!story && <option value="">Neighborhoods</option>}
         {Object.values(state.stories).map(s => <option key={s.storyId} value={s.storyId}>{s.storyId} · {s.label}</option>)}
@@ -155,7 +156,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       {onExit ? <button onClick={onExit}>Exit</button> : <Link href="/">Exit</Link>}
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
-      <VillageStage seconds={seconds} storyId={story?.storyId} working={working} target={camera}
+      <VillageStage seconds={seconds} storyId={storyId} storyIds={Object.keys(state.stories)} working={working} target={camera}
         selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
       <div className="village-tools">
         <button onClick={() => select(null)}>Overview</button>
