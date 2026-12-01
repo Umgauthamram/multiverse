@@ -11,6 +11,7 @@ import { CameraController, targetCamera, type CameraCommand } from "@/lib/theate
 import { dialogueAt, drawBubbles, placeBubbles } from "@/lib/theater/dialogueBubbles";
 import type { Inspectable } from "@/lib/theater/inspection";
 import { WorldMinimap } from "./WorldMinimap";
+import { worldEvolution,type WorldVariant } from "@/lib/theater/worldEvolution";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
   agentWorkstations, buildingFor, buildings, pickBuilding, regionFor, regions,
@@ -34,6 +35,7 @@ interface Props {
   mapOpen: boolean;
   closeMap: () => void;
   locate: (point: TilePoint) => void;
+  suspended: boolean;
 }
 
 export function VillageStage(props: Props) {
@@ -70,6 +72,8 @@ export function VillageStage(props: Props) {
     let forceCut = false;
     let lastDescription: string | null = null;
     let lastMapUpdate = 0, lastMapKey = "";
+    let evolutionIndex = -1;
+    let variants: WorldVariant[] = [];
     const resize = new ResizeObserver(([entry]) => {
       width = entry.contentRect.width;
       height = entry.contentRect.height;
@@ -87,6 +91,7 @@ export function VillageStage(props: Props) {
         journal = latest.current.journal;
         interactions = new InteractionPlayback(journal);
         director = new CinematicDirector(journal);
+        evolutionIndex = -1;
         forceCut = true;
       }
       const poses = interactions.sample(time);
@@ -104,7 +109,7 @@ export function VillageStage(props: Props) {
         } else controller.mode = cameraCommand.action === "cinematic" ? "cinematic" : "focus";
       }
       let caption: string | null = null;
-      if (controller.mode === "cinematic") {
+      if (controller.mode === "cinematic" && !latest.current.suspended) {
         const shot = director.update(time, now/1000, seek || newCommand);
         const shotChanged = lastShot !== shot.key;
         const desired = targetCamera(shot.target, shot.storyId, poses, width, height);
@@ -113,7 +118,7 @@ export function VillageStage(props: Props) {
           controller.moveTo(desired, dt, reducedMotion || seek || newCommand || forceCut);
         lastShot = shot.key;
         caption = shot.caption ? `${shot.storyId && shot.target !== "neighborhood" ? shot.storyId+" · " : ""}${shot.caption}` : null;
-      } else if (controller.mode === "focus") {
+      } else if (controller.mode === "focus" && !latest.current.suspended) {
         const desired = targetCamera(cameraCommand.target, cameraCommand.storyId, poses, width, height);
         const displaced = Math.abs(desired.left-controller.camera.left) > width*0.35 || Math.abs(desired.top-controller.camera.top) > height*0.35;
         if (!reducedMotion || newCommand || forceCut || displaced)
@@ -133,6 +138,20 @@ export function VillageStage(props: Props) {
       ctx.scale(camera.scale, camera.scale);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(background, 0, 0);
+      const momentIndex = journal.indexAt(time);
+      if (momentIndex !== evolutionIndex) {variants = worldEvolution(journal,momentIndex);evolutionIndex = momentIndex;}
+      for (const variant of variants) {
+        const building = buildingFor(variant.target,variant.storyId);
+        const x = (building.x+building.w-2)*TILE, y = (building.y+3)*TILE;
+        ctx.fillStyle = variant.tone === "warm" ? "#e4c17a" : "#92b2aa";
+        ctx.fillRect(x,y,8,12);
+        ctx.fillStyle = "#334e45"; ctx.fillRect(x+2,y+2,4,2);ctx.fillRect(x+2,y+6,4,2);
+        if (camera.scale >= 1.2) {
+          ctx.fillStyle = "#20342f";ctx.fillRect(building.x*TILE+2,(building.y+building.h-1)*TILE,building.w*TILE-4,8);
+          ctx.fillStyle = "#fff1cc";ctx.font = "5px system-ui";ctx.textAlign = "center";
+          ctx.fillText(variant.label,(building.x+building.w/2)*TILE,(building.y+building.h-1)*TILE+6,building.w*TILE-6);
+        }
+      }
       paintedCamera = { ...camera };
       ctx.font = "bold 8px system-ui";
       ctx.textAlign = "center";
@@ -281,7 +300,7 @@ export function VillageStage(props: Props) {
       surface.removeEventListener("keydown", keyDown);
     };
   }, []);
-  return <div className="village-stage" data-testid="theater-canvas-container">
+  return <div className="village-stage" data-testid="theater-canvas-container" inert={props.suspended}>
     <canvas ref={canvas} role="img" tabIndex={0} aria-label="Four life neighborhoods around agent headquarters. Drag or use arrow keys to pan, scroll or press plus and minus to zoom, and press Home for overview. Space plays or pauses. M toggles the map. Use Inspect to select a building or character." />
     {props.mapOpen && <WorldMinimap {...mapView} locate={props.locate} focus={id => props.select(id === "HQ" ? "office" : "neighborhood",id)} close={props.closeMap} />}
   </div>;

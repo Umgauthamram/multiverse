@@ -14,7 +14,9 @@ import { playbackDate, significantMoments } from "@/lib/theater/worldHud";
 import type { TilePoint } from "@/lib/theater/village";
 import type { CameraCommand } from "@/lib/theater/cameraController";
 import { VillageStage, type Entity } from "./VillageStage";
-import { LifeCards } from "./LifeCards";
+import { RecordedResults,type ResultsTab } from "./RecordedResults";
+import { finaleReady } from "@/lib/theater/recordedFinale";
+import { worldEvolution } from "@/lib/theater/worldEvolution";
 import { LiveTicker } from "./LiveTicker";
 
 export interface TheaterViewProps {
@@ -35,7 +37,7 @@ export function TheaterView(props: TheaterViewProps) {
 }
 
 function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealReady, onExit,
-  onRevealComplete, onOpenTimeline, className }: TheaterViewProps) {
+  className }: TheaterViewProps) {
   const demo = useMock || !sessionId;
   const [journal, setJournal] = useState(() => new VillagePlayback());
   const [duration, setDuration] = useState(0);
@@ -49,6 +51,8 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const [selection, setSelection] = useState<Entity | null>(null);
   const [branch, setBranch] = useState<string>();
   const [cards, setCards] = useState(false);
+  const [resultsTab,setResultsTab] = useState<ResultsTab>("cards");
+  const [drained,setDrained] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
   const [recording, setRecording] = useState(false);
   const [quiet, setQuiet] = useState(false);
@@ -65,8 +69,16 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const { state } = moment;
   const storyId = manual && branch ? branch : moment.storyId;
   const story = storyId ? state.stories[storyId] : undefined;
-  const inspection = useMemo(() => selection ? inspectEntity(journal,index,selection,storyId) : null, [journal,index,selection,storyId]);
+  const inspection = useMemo(() => {
+    if (!selection) return null;
+    const model = inspectEntity(journal,index,selection,storyId);
+    if (["home","workplace","resident","neighborhood"].includes(selection))
+      for (const variant of worldEvolution(journal,index).filter(variant => variant.storyId === storyId && (selection === "resident" || selection === "neighborhood" || selection === variant.target)))
+        model.fields.push({label:`World · ${variant.label}`,value:"Visual marker",source:variant.source});
+    return model;
+  }, [journal,index,selection,storyId]);
   const inspectControl = useRef<HTMLSelectElement>(null);
+  const resultsControl = useRef<HTMLButtonElement>(null);
   const markers = useMemo(() => significantMoments(journal,duration),[journal,duration]);
   const markerListId = useId();
 
@@ -134,6 +146,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       previous = now;
       setIndex(journal.indexAt(seconds.current));
       if (seconds.current === journal.duration && (recording || journal.moments.at(-1)?.state.isFinished)) {
+        setDrained(finaleReady(journal,seconds.current));
         setPlaying(false);
         return;
       }
@@ -143,13 +156,14 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     return () => cancelAnimationFrame(id);
   }, [journal, playing, speed, recording]);
 
-  useEffect(() => { if (state.isFinished) onRevealReady?.(); }, [state.isFinished, onRevealReady]);
+  useEffect(() => { if (drained) onRevealReady?.(); }, [drained, onRevealReady]);
 
   function seek(to: number) {
     const next = Math.max(0, Math.min(journal.moments.length-1, to));
     seconds.current = journal.moments[next].start;
     setIndex(next);
     setCards(false);
+    setDrained(false);
     setSeekRevision(revision => revision+1);
   }
   function select(entity: Entity | null, selectedStoryId?: string) {
@@ -189,12 +203,13 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
       <VillageStage seconds={seconds} storyId={storyId} journal={journal}
+        suspended={cards}
         mapOpen={mapOpen} closeMap={() => setMapOpen(false)} locate={locate}
         cameraCommand={cameraCommand} seekRevision={seekRevision}
         onManualCamera={() => { setManual(true); setBranch(storyId); }} onCaptionChange={setCaption}
         animationSeconds={animationSeconds}
         onActivityChange={setVisualActivity} selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
-      <div className="village-tools">
+      <div className="village-tools" inert={cards}>
         <button onClick={() => select(null)}>Overview</button>
         <button aria-label="Zoom in" onClick={() => {
           setManual(true); setBranch(storyId);
@@ -216,11 +231,9 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
         follow={selection === "resident" || selection in INITIAL_AGENTS || selection === "cipher" ? () => select(selection,storyId) : undefined}
         close={() => { setSelection(null); inspectControl.current?.focus(); }} />}
       {!manual && caption && <div className="village-caption" role="status">{caption}</div>}
-      {cards && state.isFinished && <div className="village-results">
-        <button onClick={() => setCards(false)}>Return to world</button>
-        <LifeCards stories={state.stories} onOpenTimeline={onOpenTimeline} onCompareAll={onRevealComplete}
-          onReplayTheater={() => { seek(1); setPlaying(true); }} />
-      </div>}
+      {drained && !cards && <div className="village-finale-banner" role="status">Recorded lives complete · Explore the world or open the results.</div>}
+      {cards && drained && <RecordedResults journal={journal} cursor={index} sessionId={sessionId} demo={demo}
+        tab={resultsTab} setTab={setResultsTab} close={() => {setCards(false);resultsControl.current?.focus();}} replay={() => {seek(1);setPlaying(true);}} />}
     </section>
     <footer className="village-dock">
       {!recording && <p className="village-computation" role="status">
@@ -250,7 +263,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
           {[0.5, 1, 2, 5, 10].map(n => <option key={n} value={n}>{n}×</option>)}
         </select>
         <button disabled={!duration} onClick={() => { seek(journal.moments.length-1); setPlaying(true); }}>Return to live</button>
-        {state.isFinished && <button onClick={() => setCards(true)}>Life Cards</button>}
+        {drained && <button ref={resultsControl} onClick={() => {setPlaying(false);setCards(true);setResultsTab("cards");}}>Life Cards</button>}
         <button disabled={!fullscreenAvailable} onClick={toggleFullscreen}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
         <span className="village-camera-mode">{manual ? "Manual camera" : "Cinematic camera"}</span>
         <details className="village-log"><summary>Agent activity</summary><div>

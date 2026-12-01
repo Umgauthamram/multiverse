@@ -56,6 +56,26 @@
 .village-controls { margin-top: .5rem; flex-wrap: wrap; font-size: .8rem; }
 .village-log > div { position: absolute; z-index: 2; right: .7rem; bottom: 6.7rem; width: min(420px, 94vw); max-height: 50dvh; overflow: auto; padding: .65rem; }
 .village-results { position: absolute; inset: .75rem; overflow: auto; padding: 1rem; }
+.village-result-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; position: sticky; top: -1rem; background: #20342f; padding: .75rem 0; z-index: 1; }
+.village-results h2 { font-size: 1.15rem; font-weight: 650; }
+.village-results h3 { font-weight: 650; margin: .6rem 0; }
+.village-results p { margin: .6rem 0; }
+.village-result-tabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: 1rem 0; }
+.village-result-tabs [aria-pressed="true"], .village-quarter-branch [aria-pressed="true"] { border-color: #e4c17a; background: #4c6250; }
+.village-outcome-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(250px,100%),1fr)); gap: .8rem; }
+.village-outcome-grid article, .village-quarter-detail { background: #2d443a; border: 1px solid #718368; border-radius: .5rem; padding: .8rem; }
+.village-results dt { font-size: .8rem; color: #c9d7b9; margin-top: .5rem; }
+.village-results small { display: block; color: #c4d2b7; font-size: .7rem; margin: .3rem 0; }
+.village-results table { border-collapse: collapse; width: 100%; min-width: 650px; }
+.village-results :is(td,th) { text-align: left; padding: .65rem; border-bottom: 1px solid #657b61; }
+.village-results { overflow-wrap: anywhere; }
+.village-table-scroll { max-width: 100%; overflow: auto; }
+.village-results { z-index: 4; }
+.village-results dd { margin-bottom: .5rem; overflow-wrap: anywhere; }
+.village-quarter-branch { border-left: 2px solid #a3b57f; margin: .8rem 0; padding-left: .6rem; }
+.village-quarter-branch > div { display: flex; flex-wrap: wrap; gap: .3rem; }
+.village-stored-report { max-width: 75ch; }
+.village-finale-banner { position: absolute; bottom: .7rem; right: .7rem; max-width: min(420px,80%); background: #20342ff5; border: 1px solid #b5c299; padding: .5rem .8rem; border-radius: .5rem; font-size: .8rem; pointer-events: none; }
 .village-framing { margin-left: auto; font-size: .72rem; color: #b7c6b8; }
 @media (max-width: 650px) {
   .village-header { flex-wrap: wrap; gap: .3rem; }
