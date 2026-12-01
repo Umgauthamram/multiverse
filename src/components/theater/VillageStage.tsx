@@ -1,20 +1,22 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { paintPerson, paintVillage } from "@/lib/theater/villageArt";
+import { paintVillage, villagePalettes } from "@/lib/theater/villageArt";
+import { appearanceFor, createCharacterAtlas, drawAtlasCharacter, facingFor, type CharacterActivity, type Facing } from "@/lib/theater/characterAtlas";
+import { INITIAL_AGENTS, type AgentId, type SceneState } from "@/lib/theater/sceneState";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
-  buildingFor, cipherPosition, pickBuilding, regionFor, regions, residentInWorld,
+  agentWorkstations, buildingFor, cipherPosition, pickBuilding, regionFor, regions, residentInWorld,
   screenToWorld, worldCamera, worldTiles,
 } from "@/lib/theater/world";
 
-export type Entity = "resident" | "cipher" | "home" | "office" | "workplace" | "neighborhood";
+export type Entity = "resident" | "cipher" | "home" | "office" | "workplace" | "neighborhood" | AgentId;
 type CameraTarget = Entity | "overview";
 interface Props {
   seconds: RefObject<number>;
   storyId?: string;
   storyIds: string[];
-  working: boolean;
+  agents: SceneState["agents"];
   target: CameraTarget;
   selected: Entity | null;
   select: (entity: Entity, storyId?: string) => void;
@@ -25,6 +27,10 @@ function geometry(time: number, target: CameraTarget, width: number, height: num
   const resident = residentInWorld(time, storyId ?? "S1");
   let focus = null;
   if (target === "cipher") focus = { x: cipherPosition.x/TILE-4, y: cipherPosition.y/TILE-3, w: 8, h: 6 };
+  if (target in agentWorkstations) {
+    const position = agentWorkstations[target as AgentId];
+    focus = { x: position.x/TILE-4, y: position.y/TILE-3, w: 8, h: 6 };
+  }
   if (target === "resident") focus = { x: resident.x/TILE-5, y: resident.y/TILE-4, w: 10, h: 8 };
   if (target === "home" || target === "office" || target === "workplace") focus = buildingFor(target, storyId);
   if (target === "neighborhood") focus = regionFor(storyId);
@@ -43,17 +49,23 @@ export function VillageStage(props: Props) {
     const background = document.createElement("canvas");
     const layer = background.getContext("2d");
     if (!layer) return;
-    paintVillage(layer, worldTiles);
+    paintVillage(layer, worldTiles, (x, y) => {
+      const region = regions.find(r => x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h);
+      return villagePalettes[region?.id ?? "HQ"];
+    });
+    const agentIds = Object.keys(INITIAL_AGENTS) as AgentId[];
+    const atlases = new Map([...["S1", "S2", "S3", "S4"], ...agentIds].map(id => [id, createCharacterAtlas(appearanceFor(id))]));
     let id = 0;
     let width = surface.clientWidth, height = surface.clientHeight;
     let drawn = geometry(0, "overview", width, height);
+    let paintedActors: { id: string; x: number; y: number }[] = [];
     const resize = new ResizeObserver(([entry]) => {
       width = entry.contentRect.width;
       height = entry.contentRect.height;
     });
     resize.observe(surface);
     const draw = () => {
-      const { seconds, storyId, storyIds, working, target, selected, reducedMotion } = latest.current;
+      const { seconds, storyId, storyIds, agents, target, selected, reducedMotion } = latest.current;
       const time = reducedMotion ? 0 : seconds.current;
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(width*dpr), h = Math.round(height*dpr);
@@ -82,17 +94,20 @@ export function VillageStage(props: Props) {
         ctx.strokeStyle = "#fff1ad"; ctx.lineWidth = 1;
         ctx.strokeRect(p.x*TILE+0.5, p.y*TILE+0.5, p.w*TILE-1, p.h*TILE-1);
       }
-      const actors = storyIds.map(id => {
+      const actors: { id: string; x: number; y: number; activity: CharacterActivity; facing: Facing; selected: boolean }[] = storyIds.map(id => {
         const pose = residentInWorld(time, id);
-        const shirt = ({ S1: "#986952", S2: "#628ea5", S3: "#946581", S4: "#668352" })[id] ?? "#986952";
-        return { id, ...pose, shirt, selected: selected === "resident" && id === storyId };
+        return { id, ...pose, activity: pose.walking ? "walk" : "idle",
+          facing: facingFor(pose.dx, pose.dy), selected: selected === "resident" && id === storyId };
       });
-      actors.push({ id: "HQ", ...cipherPosition, dx: 0, dy: -1, walking: false,
-        shirt: working ? "#e1ae5d" : "#52858b", selected: selected === "cipher" });
+      for (const agentId of agentIds) {
+        actors.push({ id: agentId, ...agentWorkstations[agentId], activity: agents[agentId].dotColor === "accent" ? "work" : "sit",
+          facing: "north", selected: selected === agentId || (agentId === "CIPHER" && selected === "cipher") });
+      }
       actors.sort((a, b) => a.y-b.y);
+      paintedActors = actors;
       for (const actor of actors) {
-        const step = actor.walking && !reducedMotion ? Math.floor(time*6)%2 : 0;
-        paintPerson(ctx, actor.x, actor.y, actor.shirt, actor.dx, actor.dy, step, actor.selected);
+        const atlas = atlases.get(actor.id);
+        if (atlas) drawAtlasCharacter(ctx, atlas, actor.x, actor.y, actor.activity, actor.facing, time, actor.selected, reducedMotion);
       }
       id = requestAnimationFrame(draw);
     };
@@ -101,12 +116,12 @@ export function VillageStage(props: Props) {
       const rect = surface.getBoundingClientRect();
       const point = screenToWorld({ x: e.clientX-rect.left, y: e.clientY-rect.top }, drawn.camera);
 
-      const { seconds, reducedMotion, storyIds } = latest.current;
-      const hit = (p: TilePoint) => Math.abs(p.x-point.x) <= 7 && point.y >= p.y-17 && point.y <= p.y+2;
-      for (const story of storyIds) {
-        if (hit(residentInWorld(reducedMotion ? 0 : seconds.current, story))) return latest.current.select("resident", story);
+      const hit = (p: TilePoint) => Math.abs(p.x-point.x) <= 10 && point.y >= p.y-22 && point.y <= p.y+2;
+      for (const actor of [...paintedActors].reverse()) {
+        if (!hit(actor)) continue;
+        if (actor.id in agentWorkstations) return latest.current.select(actor.id as AgentId);
+        return latest.current.select("resident", actor.id);
       }
-      if (hit(cipherPosition)) return latest.current.select("cipher");
       const building = pickBuilding(point);
       if (building) return latest.current.select(building.kind, building.region === "HQ" ? undefined : building.region);
     };

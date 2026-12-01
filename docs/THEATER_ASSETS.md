@@ -1,0 +1,15 @@
+# Theater pixel-art assets
+
+The Phase 3 world uses original code-authored pixel art created for this repository. No external sprite packs, fonts, reference screenshots or image files are embedded in the world art. The surrounding application retains its existing font configuration.
+
+| Source | Artwork | Creation and reuse |
+| --- | --- | --- |
+| `src/lib/theater/villageArt.ts` | Ground, paths, trees, orchard fruit, flowers, ponds, walls, windows, beds, kitchen counters, bookshelves, desks, computers, chairs, sofa and tables | Original integer-pixel drawing commands and tree masks, with five regional palettes. Cached once as the static world layer. |
+| `src/lib/theater/world.ts` | Region placement, gardens, furniture and HQ workstation arrangement | Authored tile coordinates, using the common 16 px tile scale and shared collision symbols. |
+| `src/lib/theater/characterAtlas.ts` | Four resident appearances and nine distinct HQ agents | Original 24 × 24 px frames. Each actor receives a 384 × 192 px transparent atlas with four directions, four frames per clip and eight clips. Cached for the mounted theater session. |
+
+These assets are repository-owned source contributions intended for distribution with the project under the MIT terms described by the repository README. They introduce no third-party attribution or license requirements.
+
+The atlas includes idle, walking, sitting, working, resting, sleeping, talking and eating frames. The live renderer selects walking or idle for resident routes and sitting or working from recorded agent status. The remaining clips are available for Phase 4's interaction scheduler to select when an activity is supported. All frames use playback time, so pause, speed and seeking preserve the animation sample. Reduced motion selects frame zero.
+
+Garden, Orchard, Waterside, Woodland and HQ use separate roof, floor, wall, rug, grass and flower palettes. Appearance and decoration remain visual. They carry no financial or relationship consequences. The next phases will add event-supported activity scheduling and environmental changes.

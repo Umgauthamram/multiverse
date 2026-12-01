@@ -1,4 +1,5 @@
 import { places, residentPose, TILE, village, type TilePoint } from "./village";
+import type { AgentId } from "./sceneState";
 
 export type RegionId = "HQ" | "S1" | "S2" | "S3" | "S4";
 export interface TileBounds extends TilePoint { w: number; h: number }
@@ -49,6 +50,9 @@ function createWorld() {
       tiles[region.y + y][region.x + x] = tile;
     }));
     if (region.id === "HQ") continue;
+    tiles[region.y+5][region.x+3] = "F";
+    tiles[region.y+4][region.x+8] = "O";
+    tiles[region.y+5][region.x+22] = "C";
     // Each street opens onto the central plaza. Residents remain inside their
     // story's navigation bounds even though the landscaping is connected.
     for (let y = 0; y < region.h; y++) tiles[region.y+y][region.x+13] = "=";
@@ -76,9 +80,9 @@ export const worldTiles = createWorld();
 // The authored tile symbols compile into explicit map layers. Collision reads
 // the same walls and props the painter displays.
 export const worldLayers = {
-  ground: worldTiles.map(row => [...row].map(tile => "#BbLDKP".includes(tile) ? "." : tile === "T" ? "," : tile).join("")),
+  ground: worldTiles.map(row => [...row].map(tile => "#BbLDKPFOC".includes(tile) ? "." : tile === "T" ? "," : tile).join("")),
   structures: worldTiles.map(row => [...row].map(tile => tile === "#" ? tile : " ").join("")),
-  objects: worldTiles.map(row => [...row].map(tile => "TBbLDKP".includes(tile) ? tile : " ").join("")),
+  objects: worldTiles.map(row => [...row].map(tile => "TBbLDKPFOC".includes(tile) ? tile : " ").join("")),
 };
 
 export const buildings: readonly WorldBuilding[] = regions.flatMap<WorldBuilding>(region => {
@@ -114,6 +118,17 @@ export function residentInWorld(seconds: number, storyId: string) {
 }
 
 export const cipherPosition = { x: 29.5*TILE, y: 20.75*TILE };
+export const agentWorkstations: Record<AgentId, TilePoint> = {
+  RONIN: { x: 27.5*TILE, y: 20.75*TILE },
+  CIPHER: cipherPosition,
+  SAGE: { x: 31.5*TILE, y: 20.75*TILE },
+  MUSE: { x: 34.5*TILE, y: 20.75*TILE },
+  ATLAS: { x: 36.5*TILE, y: 20.75*TILE },
+  FORGE: { x: 38.5*TILE, y: 20.75*TILE },
+  ECHO: { x: 27.5*TILE, y: 22.75*TILE },
+  SPARK: { x: 29.5*TILE, y: 22.75*TILE },
+  NEXUS: { x: 34.5*TILE, y: 22.75*TILE },
+};
 
 export function worldWalkable(point: TilePoint, regionId?: RegionId) {
   if (!Number.isInteger(point.x) || !Number.isInteger(point.y)) return false;

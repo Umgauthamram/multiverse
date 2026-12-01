@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createMockSceneStream, type DemoScenario } from "@/lib/scene/mockSceneStream";
 import { VillagePlayback } from "@/lib/theater/villagePlayback";
 import { quarterRecording } from "@/lib/theater/quarterRecording";
+import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
 import { VillageStage, type Entity } from "./VillageStage";
 import { LifeCards } from "./LifeCards";
 import { LiveTicker } from "./LiveTicker";
@@ -25,6 +26,8 @@ export interface TheaterViewProps {
 const titles: Record<Entity, string> = {
   home: "Garden house", office: "Agent headquarters", resident: "Resident", cipher: "CIPHER",
   workplace: "Workplace", neighborhood: "Neighborhood",
+  RONIN: "RONIN", SAGE: "SAGE", CIPHER: "CIPHER", MUSE: "MUSE", ATLAS: "ATLAS",
+  FORGE: "FORGE", ECHO: "ECHO", SPARK: "SPARK", NEXUS: "NEXUS",
 };
 
 export function TheaterView(props: TheaterViewProps) {
@@ -135,6 +138,8 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     setSelection(entity);
   }
   const working = event?.verb === "CALC";
+  const inspectedAgent = selection && selection in INITIAL_AGENTS ? state.agents[selection as AgentId] :
+    selection === "cipher" ? state.agents.CIPHER : null;
   const camera = manual ? selection ?? "overview" :
     working ? "cipher" : event?.verb === "SAY" ? "resident" : "overview";
   const quarter = story?.quarter ?? 0;
@@ -156,13 +161,13 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       {onExit ? <button onClick={onExit}>Exit</button> : <Link href="/">Exit</Link>}
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
-      <VillageStage seconds={seconds} storyId={storyId} storyIds={Object.keys(state.stories)} working={working} target={camera}
-        selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
+      <VillageStage seconds={seconds} storyId={storyId} storyIds={Object.keys(state.stories)} target={camera}
+        agents={state.agents} selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
       <div className="village-tools">
         <button onClick={() => select(null)}>Overview</button>
         <select aria-label="Inspect" value={selection ?? ""} onChange={e => select(e.target.value as Entity)}>
           <option value="" disabled>Inspect…</option>
-          {Object.entries(titles).filter(([key]) => key !== "resident" || story).map(([key, title]) =>
+          {Object.entries(titles).filter(([key]) => key !== "cipher" && (key !== "resident" || story)).map(([key, title]) =>
             <option value={key} key={key}>{title}</option>)}
         </select>
         {manual && <button onClick={() => { setManual(false); setSelection(null); }}>Resume cinematic</button>}
@@ -170,10 +175,13 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       {selection && <aside className="village-inspector" aria-label="Entity inspector">
         <button className="village-close" aria-label="Close inspector" onClick={() => setSelection(null)}>×</button>
         <h2>{titles[selection]}</h2>
-        {selection === "cipher" || selection === "office" ? <>
-          <p>{state.agents.CIPHER.role} · Finance workstation</p>
-          <p>Recorded activity · {state.agents.CIPHER.statusTag}</p>
-          {typeof state.agents.CIPHER.monitorData.formula === "string" && <p>{state.agents.CIPHER.monitorData.formula}</p>}
+        {inspectedAgent ? <>
+          <p>{inspectedAgent.role}</p>
+          <p>Recorded activity · {inspectedAgent.statusTag}</p>
+          {typeof inspectedAgent.monitorData.formula === "string" && <p>{inspectedAgent.monitorData.formula}</p>}
+        </> : selection === "office" ? <>
+          <p>Shared workstations and research area</p>
+          <p>{Object.values(state.agents).map(agent => agent.name).join(" · ")}</p>
         </> : story ? <>
           <p>{story.storyId} · {story.label}</p><p>{story.location} · {story.personaSeed}</p>
           {recordedCash && <p>Balance · {story.currentSavings.toLocaleString()}</p>}

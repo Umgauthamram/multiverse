@@ -16,10 +16,32 @@ const crown = [
   "......ddddd.....",
 ];
 const leaves: Record<string, string> = { d: "#314d47", m: "#407059", l: "#649354", h: "#94ad61" };
-function tree(b: Brush) {
+function tree(b: Brush, orchard: boolean) {
   b(2, 13, 13, 2, "#6b8958"); b(6, 10, 5, 6, "#594b3b"); b(8, 11, 2, 5, "#957143");
   crown.forEach((line, y) => [...line].forEach((c, x) => { if (leaves[c]) b(x, y, 1, 1, leaves[c]); }));
+  if (orchard) {
+    for (const [x,y] of [[4,5],[10,7],[7,10]]) { b(x,y,2,2,"#c97650"); b(x,y,1,1,"#e7b36f"); }
+  }
 }
+
+export interface VillagePalette {
+  grass: string;
+  grassLight: string;
+  roof: string;
+  roofLight: string;
+  wall: string;
+  floor: string;
+  rug: string;
+  flowers: string;
+  orchard: boolean;
+}
+export const villagePalettes: Record<string, VillagePalette> = {
+  S1: { grass: "#96ad70", grassLight: "#b0c081", roof: "#a85d51", roofLight: "#d88e6a", wall: "#dfc49b", floor: "#d5b28b", rug: "#b77968", flowers: "#ecb2a0", orchard: false },
+  S2: { grass: "#94aa68", grassLight: "#acbd7a", roof: "#788d81", roofLight: "#a6b69b", wall: "#e6d0aa", floor: "#d5bd95", rug: "#829b88", flowers: "#f1cf83", orchard: true },
+  S3: { grass: "#85a77e", grassLight: "#a4bc8e", roof: "#5d8193", roofLight: "#8faeb3", wall: "#d4d0b4", floor: "#c6b49c", rug: "#7e9fa4", flowers: "#c3b7d1", orchard: false },
+  S4: { grass: "#869d68", grassLight: "#a4b57b", roof: "#806b5b", roofLight: "#b39977", wall: "#d3b895", floor: "#c6a77f", rug: "#9b8c62", flowers: "#e3c18e", orchard: false },
+  HQ: { grass: "#91aa75", grassLight: "#adbf8a", roof: "#546f72", roofLight: "#8ca7a0", wall: "#d8cfb2", floor: "#cbbd9d", rug: "#819a91", flowers: "#e4c996", orchard: false },
+};
 
 function furniture(tile: string, b: Brush) {
   switch (tile) {
@@ -46,21 +68,33 @@ function furniture(tile: string, b: Brush) {
     case "P":
       b(5, 9, 7, 5, "#ac6950"); b(4, 8, 9, 2, "#d99c6c"); b(7, 3, 2, 6, "#526e4c");
       b(3, 3, 4, 3, "#648c58"); b(5, 5, 4, 2, "#487256"); b(9, 2, 4, 4, "#7a9c63"); break;
+    case "F":
+      b(1,3,14,10,"#587b7d"); b(2,2,12,3,"#91aaa0"); b(3,6,10,5,"#72918a");
+      b(1,5,2,8,"#486b70"); b(13,5,2,8,"#486b70"); b(3,13,2,2,"#5b4b40"); b(11,13,2,2,"#5b4b40"); break;
+    case "O":
+      b(2,3,12,9,"#835e47"); b(2,2,12,8,"#cda26c"); b(3,2,10,1,"#ecd09b");
+      b(4,12,2,3,"#614a3c"); b(10,12,2,3,"#614a3c"); b(6,4,4,4,"#e9dfba");
+      b(7,5,2,2,"#987052"); break;
+    case "C":
+      b(4,3,8,8,"#715544"); b(5,2,6,3,"#b28e60"); b(5,8,6,4,"#b89b71");
+      b(4,12,2,3,"#654e3e"); b(10,12,2,3,"#654e3e"); break;
   }
 }
 
-export function paintVillage(ctx: CanvasRenderingContext2D, tiles: readonly string[] = village) {
+export function paintVillage(ctx: CanvasRenderingContext2D, tiles: readonly string[] = village,
+  paletteAt: (x: number, y: number) => VillagePalette = () => villagePalettes.S1) {
   ctx.canvas.width = tiles[0].length * TILE;
   ctx.canvas.height = tiles.length * TILE;
   tiles.forEach((row, y) => [...row].forEach((tile, x) => {
     const b = brush(ctx, x * TILE, y * TILE);
+    const palette = paletteAt(x, y);
     const noise = (x * 31 + y * 17) % 13;
     if ("T,g".includes(tile)) {
-      b(0, 0, 16, 16, "#93ad6a"); b(noise, 3, 2, 1, "#829e60"); b(14-noise, 12, 2, 1, "#a8bb75");
-      if (tile === "T") tree(b);
+      b(0, 0, 16, 16, palette.grass); b(noise, 3, 2, 1, "#829e60"); b(14-noise, 12, 2, 1, palette.grassLight);
+      if (tile === "T") tree(b, palette.orchard);
       if (tile === "g") {
         b(3, 9, 1, 3, "#678c52"); b(2, 8, 3, 2, "#f6db9c");
-        b(10, 5, 1, 3, "#68884f"); b(9, 4, 3, 2, "#e8a388"); b(11, 9, 2, 1, "#668c57");
+        b(10, 5, 1, 3, "#68884f"); b(9, 4, 3, 2, palette.flowers); b(11, 9, 2, 1, "#668c57");
       }
     } else if (tile === "~") {
       b(0, 0, 16, 16, "#74a7a1");
@@ -74,18 +108,18 @@ export function paintVillage(ctx: CanvasRenderingContext2D, tiles: readonly stri
         b(dy === 0 ? 2 : 6, dy+1, 8, 5, "#dbcaa3"); b(dy === 0 ? 3 : 7, dy+6, 7, 1, "#b9a784");
       }
     } else if (tile === "#") {
-      b(0, 0, 16, 16, "#6d5045"); b(0, 4, 16, 9, "#d7b58c"); b(0, 0, 16, 3, "#a36451");
-      b(1, 0, 14, 1, "#cc8b69"); b(1, 12, 14, 2, "#b59071"); b(0, 13, 16, 2, "#87644f");
-      if (y === 2 && x % 3 === 1) {
+      b(0, 0, 16, 16, "#6d5045"); b(0, 4, 16, 9, palette.wall); b(0, 0, 16, 3, palette.roof);
+      b(0, 0, 16, 1, palette.roofLight); b(0, 12, 16, 2, "#b59071"); b(0, 13, 16, 2, "#87644f");
+      if (tiles[y-1]?.[x] !== "#" && x % 3 === 1) {
         b(3, 4, 10, 8, "#72584a"); b(4, 5, 8, 5, "#9cc3ba"); b(7, 5, 1, 5, "#f1d8ac"); b(2, 11, 12, 2, "#a67b57");
       }
     } else {
-      b(0, 0, 16, 16, "#d8b388");
+      b(0, 0, 16, 16, palette.floor);
       for (const dy of [0, 5, 10, 15]) {
         b(0, dy, 16, 1, "#c19c77"); b((dy + x % 3 * 3) % 16, dy, 1, 4, "#c19c77");
       }
       if (tile === "r") {
-        b(0, 0, 16, 16, "#bc8069");
+        b(0, 0, 16, 16, palette.rug);
         if (tiles[y-1]?.[x] !== "r") b(0,1,16,2,"#e4b68b");
         if (tiles[y+1]?.[x] !== "r") b(0,13,16,2,"#e4b68b");
         if (row[x-1] !== "r") b(1,0,2,16,"#e4b68b");
@@ -94,20 +128,4 @@ export function paintVillage(ctx: CanvasRenderingContext2D, tiles: readonly stri
       } else furniture(tile, b);
     }
   }));
-}
-
-export function paintPerson(ctx: CanvasRenderingContext2D, x: number, y: number, shirt: string,
-  dx: number, dy: number, step: number, selected: boolean) {
-  const b = brush(ctx, x - 6, y - 17);
-  b(0, 16, 12, 2, selected ? "#fff2a8" : "#687353");
-  b(3, 12, 3, 4 + step, "#3b4551"); b(7, 12, 3, 5-step, "#3b4551");
-  b(2, 8, 9, 6, shirt); b(1, 10, 2, 3, "#d5a076"); b(10, 10, 2, 3, "#d5a076");
-  b(3, 2, 7, 7, "#edba8b"); b(2, 1, 8, 3, "#51403d"); b(3, 0, 6, 1, "#51403d");
-  b(3, 1, 5, 1, "#826051");
-  if (dy < 0) b(2, 3, 8, 4, "#5e4942");
-  else {
-    b(dx > 0 ? 2 : 9, 3, 2, 3, "#51403d");
-    b(dx < 0 ? 3 : 8, 5, 1, 1, "#51403d");
-    if (!dx) b(4, 5, 1, 1, "#51403d");
-  }
 }
