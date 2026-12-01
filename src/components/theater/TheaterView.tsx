@@ -50,6 +50,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const [disconnected, setDisconnected] = useState(false);
   const [recording, setRecording] = useState(false);
   const [quiet, setQuiet] = useState(false);
+  const [visualActivity, setVisualActivity] = useState<string | null>(null);
   const moment = journal.moments[index] ?? journal.moments[0];
   const { state, event } = moment;
   const storyId = manual && branch ? branch : moment.storyId;
@@ -161,8 +162,8 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       {onExit ? <button onClick={onExit}>Exit</button> : <Link href="/">Exit</Link>}
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
-      <VillageStage seconds={seconds} storyId={storyId} storyIds={Object.keys(state.stories)} target={camera}
-        agents={state.agents} selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
+      <VillageStage seconds={seconds} storyId={storyId} journal={journal} target={camera}
+        onActivityChange={setVisualActivity} selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
       <div className="village-tools">
         <button onClick={() => select(null)}>Overview</button>
         <select aria-label="Inspect" value={selection ?? ""} onChange={e => select(e.target.value as Entity)}>
@@ -175,6 +176,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       {selection && <aside className="village-inspector" aria-label="Entity inspector">
         <button className="village-close" aria-label="Close inspector" onClick={() => setSelection(null)}>×</button>
         <h2>{titles[selection]}</h2>
+        {visualActivity && <p>{visualActivity}</p>}
         {inspectedAgent ? <>
           <p>{inspectedAgent.role}</p>
           <p>Recorded activity · {inspectedAgent.statusTag}</p>

@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { paintVillage, villagePalettes } from "@/lib/theater/villageArt";
-import { appearanceFor, createCharacterAtlas, drawAtlasCharacter, facingFor, type CharacterActivity, type Facing } from "@/lib/theater/characterAtlas";
-import { INITIAL_AGENTS, type AgentId, type SceneState } from "@/lib/theater/sceneState";
+import { appearanceFor, createCharacterAtlas, drawAtlasCharacter } from "@/lib/theater/characterAtlas";
+import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
+import { InteractionPlayback, type ActorPose } from "@/lib/theater/interactions";
+import type { VillagePlayback } from "@/lib/theater/villagePlayback";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
-  agentWorkstations, buildingFor, cipherPosition, pickBuilding, regionFor, regions, residentInWorld,
+  agentWorkstations, buildingFor, cipherPosition, pickBuilding, regionFor, regions,
   screenToWorld, worldCamera, worldTiles,
 } from "@/lib/theater/world";
 
@@ -15,23 +17,26 @@ type CameraTarget = Entity | "overview";
 interface Props {
   seconds: RefObject<number>;
   storyId?: string;
-  storyIds: string[];
-  agents: SceneState["agents"];
+  journal: VillagePlayback;
+  onActivityChange: (description: string | null) => void;
   target: CameraTarget;
   selected: Entity | null;
   select: (entity: Entity, storyId?: string) => void;
   reducedMotion: boolean;
 }
 
-function geometry(time: number, target: CameraTarget, width: number, height: number, storyId?: string) {
-  const resident = residentInWorld(time, storyId ?? "S1");
+function geometry(actors: ActorPose[], target: CameraTarget, width: number, height: number, storyId?: string) {
+  const resident = actors.find(actor => actor.id === storyId);
   let focus = null;
-  if (target === "cipher") focus = { x: cipherPosition.x/TILE-4, y: cipherPosition.y/TILE-3, w: 8, h: 6 };
-  if (target in agentWorkstations) {
-    const position = agentWorkstations[target as AgentId];
+  if (target === "cipher") {
+    const position = actors.find(actor => actor.id === "CIPHER") ?? cipherPosition;
     focus = { x: position.x/TILE-4, y: position.y/TILE-3, w: 8, h: 6 };
   }
-  if (target === "resident") focus = { x: resident.x/TILE-5, y: resident.y/TILE-4, w: 10, h: 8 };
+  if (target in agentWorkstations) {
+    const position = actors.find(actor => actor.id === target) ?? agentWorkstations[target as AgentId];
+    focus = { x: position.x/TILE-4, y: position.y/TILE-3, w: 8, h: 6 };
+  }
+  if (target === "resident" && resident) focus = { x: resident.x/TILE-5, y: resident.y/TILE-4, w: 10, h: 8 };
   if (target === "home" || target === "office" || target === "workplace") focus = buildingFor(target, storyId);
   if (target === "neighborhood") focus = regionFor(storyId);
   const camera = worldCamera(width, height, focus ?? undefined);
@@ -57,20 +62,28 @@ export function VillageStage(props: Props) {
     const atlases = new Map([...["S1", "S2", "S3", "S4"], ...agentIds].map(id => [id, createCharacterAtlas(appearanceFor(id))]));
     let id = 0;
     let width = surface.clientWidth, height = surface.clientHeight;
-    let drawn = geometry(0, "overview", width, height);
+    let drawn = geometry([], "overview", width, height);
     let paintedActors: { id: string; x: number; y: number }[] = [];
+    let journal = latest.current.journal;
+    let interactions = new InteractionPlayback(journal);
+    let lastDescription: string | null = null;
     const resize = new ResizeObserver(([entry]) => {
       width = entry.contentRect.width;
       height = entry.contentRect.height;
     });
     resize.observe(surface);
     const draw = () => {
-      const { seconds, storyId, storyIds, agents, target, selected, reducedMotion } = latest.current;
-      const time = reducedMotion ? 0 : seconds.current;
+      const { seconds, storyId, target, selected, reducedMotion } = latest.current;
+      const time = seconds.current;
+      if (journal !== latest.current.journal) {
+        journal = latest.current.journal;
+        interactions = new InteractionPlayback(journal);
+      }
+      const poses = interactions.sample(time);
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(width*dpr), h = Math.round(height*dpr);
       if (surface.width !== w || surface.height !== h) { surface.width = w; surface.height = h; }
-      drawn = geometry(time, target, width, height, storyId);
+      drawn = geometry(poses, target, width, height, storyId);
       const { camera } = drawn;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#233e36";
@@ -94,17 +107,16 @@ export function VillageStage(props: Props) {
         ctx.strokeStyle = "#fff1ad"; ctx.lineWidth = 1;
         ctx.strokeRect(p.x*TILE+0.5, p.y*TILE+0.5, p.w*TILE-1, p.h*TILE-1);
       }
-      const actors: { id: string; x: number; y: number; activity: CharacterActivity; facing: Facing; selected: boolean }[] = storyIds.map(id => {
-        const pose = residentInWorld(time, id);
-        return { id, ...pose, activity: pose.walking ? "walk" : "idle",
-          facing: facingFor(pose.dx, pose.dy), selected: selected === "resident" && id === storyId };
-      });
-      for (const agentId of agentIds) {
-        actors.push({ id: agentId, ...agentWorkstations[agentId], activity: agents[agentId].dotColor === "accent" ? "work" : "sit",
-          facing: "north", selected: selected === agentId || (agentId === "CIPHER" && selected === "cipher") });
-      }
+      const actors = poses.map(pose => ({ ...pose,
+        selected: pose.region === "HQ" ? selected === pose.id || (pose.id === "CIPHER" && selected === "cipher") :
+          selected === "resident" && pose.id === storyId }));
       actors.sort((a, b) => a.y-b.y);
       paintedActors = actors;
+      const description = actors.find(actor => actor.selected)?.description ?? null;
+      if (lastDescription !== description) {
+        lastDescription = description;
+        latest.current.onActivityChange(description);
+      }
       for (const actor of actors) {
         const atlas = atlases.get(actor.id);
         if (atlas) drawAtlasCharacter(ctx, atlas, actor.x, actor.y, actor.activity, actor.facing, time, actor.selected, reducedMotion);
