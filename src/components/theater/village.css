@@ -27,7 +27,16 @@
 .village-inspector { align-self: stretch; padding: .95rem; overflow: auto; min-height: 0; }
 .village-inspector h2 { font-weight: 650; font-size: 1.05rem; padding-right: 2rem; }
 .village-inspector p { margin-top: .5rem; overflow-wrap: anywhere; }
-.village-close { float: right; }
+.village-inspector h3 { font-weight: 650; margin-top: 1rem; }
+.village-inspector small { display: block; color: #b9ccaf; font-size: .68rem; margin-top: .2rem; }
+.village-facts > div { border-top: 1px solid #506257; padding: .5rem 0; }
+.village-facts { margin-top: .8rem; }
+.village-facts dt { color: #cbd8bd; font-size: .75rem; }
+.village-facts dd, .village-evidence li { overflow-wrap: anywhere; }
+.village-evidence { padding-left: 1rem; list-style: decimal; }
+.village-evidence li { margin-top: .65rem; }
+.village-inspector blockquote { border-left: 2px solid #c9c991; padding-left: .65rem; margin-top: .5rem; overflow-wrap: anywhere; }
+.village-close { float: right; position: sticky; top: 0; z-index: 1; }
 .village-caption { position: absolute; bottom: .7rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: 85%; padding: .5rem .9rem; }
 .village-dock { padding: .65rem clamp(.7rem, 2vw, 2rem) max(.65rem, env(safe-area-inset-bottom)); background: #192a26; }
 .village-computation { color: #bdc9b4; font-size: .72rem; margin-bottom: .35rem; }

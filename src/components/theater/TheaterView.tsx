@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createMockSceneStream, type DemoScenario } from "@/lib/scene/mockSceneStream";
 import { VillagePlayback } from "@/lib/theater/villagePlayback";
 import { OrderedSceneBuffer } from "@/lib/theater/orderedSceneBuffer";
 import { subscribeSceneStream } from "@/lib/scene/subscribeSceneStream";
 import { quarterRecording } from "@/lib/theater/quarterRecording";
-import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
+import { INITIAL_AGENTS } from "@/lib/theater/sceneState";
+import { entityTitles as titles, inspectEntity } from "@/lib/theater/inspection";
+import { EntityInspector } from "./EntityInspector";
 import type { CameraCommand } from "@/lib/theater/cameraController";
 import { VillageStage, type Entity } from "./VillageStage";
 import { LifeCards } from "./LifeCards";
@@ -25,13 +27,6 @@ export interface TheaterViewProps {
   reducedMotion?: boolean;
   className?: string;
 }
-
-const titles: Record<Entity, string> = {
-  home: "Garden house", office: "Agent headquarters", resident: "Resident", cipher: "CIPHER",
-  workplace: "Workplace", neighborhood: "Neighborhood",
-  RONIN: "RONIN", SAGE: "SAGE", CIPHER: "CIPHER", MUSE: "MUSE", ATLAS: "ATLAS",
-  FORGE: "FORGE", ECHO: "ECHO", SPARK: "SPARK", NEXUS: "NEXUS",
-};
 
 export function TheaterView(props: TheaterViewProps) {
   return <WorldSession key={JSON.stringify([props.sessionId, props.streamUrl, props.useMock])} {...props} />;
@@ -63,6 +58,8 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const { state } = moment;
   const storyId = manual && branch ? branch : moment.storyId;
   const story = storyId ? state.stories[storyId] : undefined;
+  const inspection = useMemo(() => selection ? inspectEntity(journal,index,selection,storyId) : null, [journal,index,selection,storyId]);
+  const inspectControl = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -143,11 +140,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     setSelection(null);
     setCameraCommand(command => ({ ...command, revision: command.revision+1, action: "cinematic" }));
   }
-  const inspectedAgent = selection && selection in INITIAL_AGENTS ? state.agents[selection as AgentId] :
-    selection === "cipher" ? state.agents.CIPHER : null;
   const quarter = story?.quarter ?? 0;
-  const recordedCash = journal.moments.slice(0, index+1).some(m =>
-    m.event?.scope.storyId === storyId && (m.event?.verb === "CALC" || m.event?.verb === "END"));
   const playbackStatus = disconnected ? "Reconnecting" : state.isFinished ? "Simulation complete" :
     index === journal.moments.length-1 ? `Computing ${computation.waiting}` : "Playing recorded events";
   return <div className={`village-shell ${className ?? ""}`} data-testid="theater-view">
@@ -178,32 +171,16 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
           setManual(true); setBranch(storyId);
           setCameraCommand(command => ({ ...command, revision: command.revision+1, action: "zoom-out" }));
         }}>−</button>
-        <select aria-label="Inspect" value={selection ?? ""} onChange={e => select(e.target.value as Entity)}>
+        <select ref={inspectControl} aria-label="Inspect" value={selection ?? ""} onChange={e => select(e.target.value as Entity)}>
           <option value="" disabled>Inspect…</option>
           {Object.entries(titles).filter(([key]) => key !== "cipher" && (key !== "resident" || story)).map(([key, title]) =>
             <option value={key} key={key}>{title}</option>)}
         </select>
         {manual && <button onClick={resumeCinematic}>Resume cinematic</button>}
       </div>
-      {selection && <aside className="village-inspector" aria-label="Entity inspector">
-        <button className="village-close" aria-label="Close inspector" onClick={() => setSelection(null)}>×</button>
-        <h2>{titles[selection]}</h2>
-        {(selection === "resident" || selection in INITIAL_AGENTS || selection === "cipher") &&
-          <button onClick={() => select(selection, storyId)}>Follow character</button>}
-        {visualActivity && <p>{visualActivity}</p>}
-        {inspectedAgent ? <>
-          <p>{inspectedAgent.role}</p>
-          <p>Recorded activity · {inspectedAgent.statusTag}</p>
-          {typeof inspectedAgent.monitorData.formula === "string" && <p>{inspectedAgent.monitorData.formula}</p>}
-        </> : selection === "office" ? <>
-          <p>Shared workstations and research area</p>
-          <p>{Object.values(state.agents).map(agent => agent.name).join(" · ")}</p>
-        </> : story ? <>
-          <p>{story.storyId} · {story.label}</p><p>{story.location} · {story.personaSeed}</p>
-          {recordedCash && <p>Balance · {story.currentSavings.toLocaleString()}</p>}
-          {story.currentEvent && <p>{story.currentEvent.title}</p>}
-        </> : <p>Awaiting branch creation.</p>}
-      </aside>}
+      {selection && inspection && <EntityInspector model={inspection} activity={visualActivity}
+        follow={selection === "resident" || selection in INITIAL_AGENTS || selection === "cipher" ? () => select(selection,storyId) : undefined}
+        close={() => { setSelection(null); inspectControl.current?.focus(); }} />}
       {!manual && caption && <div className="village-caption" role="status">{caption}</div>}
       {cards && state.isFinished && <div className="village-results">
         <button onClick={() => setCards(false)}>Return to world</button>

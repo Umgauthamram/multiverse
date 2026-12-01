@@ -8,13 +8,15 @@ import { InteractionPlayback } from "@/lib/theater/interactions";
 import type { VillagePlayback } from "@/lib/theater/villagePlayback";
 import { CinematicDirector } from "@/lib/theater/cinematicDirector";
 import { CameraController, targetCamera, type CameraCommand } from "@/lib/theater/cameraController";
+import { dialogueAt, drawBubbles, placeBubbles } from "@/lib/theater/dialogueBubbles";
+import type { Inspectable } from "@/lib/theater/inspection";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
   agentWorkstations, buildingFor, pickBuilding, regionFor, regions,
   screenToWorld, worldTiles,
 } from "@/lib/theater/world";
 
-export type Entity = "resident" | "cipher" | "home" | "office" | "workplace" | "neighborhood" | AgentId;
+export type Entity = Inspectable;
 interface Props {
   seconds: RefObject<number>;
   animationSeconds: RefObject<number>;
@@ -111,7 +113,6 @@ export function VillageStage(props: Props) {
           controller.moveTo(desired, dt, reducedMotion || forceCut);
       }
       forceCut = false;
-      if (lastCaption !== caption) { lastCaption = caption; latest.current.onCaptionChange(caption); }
       const camera = controller.camera;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#233e36";
@@ -153,6 +154,13 @@ export function VillageStage(props: Props) {
         const frameTime = waiting ? latest.current.animationSeconds.current : time;
         if (atlas) drawAtlasCharacter(ctx, atlas, actor.x, actor.y, activity, actor.facing, frameTime, actor.selected, reducedMotion);
       }
+      // Screen-space labels share the camera transform used for the painted actors.
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.font = "12px system-ui";
+      const bubbles = placeBubbles(dialogueAt(journal,time),poses,camera,width,height,text => ctx.measureText(text).width);
+      drawBubbles(ctx,bubbles);
+      if (bubbles.length) caption = null;
+      if (lastCaption !== caption) { lastCaption = caption; latest.current.onCaptionChange(caption); }
       id = requestAnimationFrame(draw);
     };
     draw();
