@@ -4,44 +4,30 @@ import { useEffect, useRef, type RefObject } from "react";
 import { paintVillage, villagePalettes } from "@/lib/theater/villageArt";
 import { appearanceFor, createCharacterAtlas, drawAtlasCharacter } from "@/lib/theater/characterAtlas";
 import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
-import { InteractionPlayback, type ActorPose } from "@/lib/theater/interactions";
+import { InteractionPlayback } from "@/lib/theater/interactions";
 import type { VillagePlayback } from "@/lib/theater/villagePlayback";
+import { CinematicDirector } from "@/lib/theater/cinematicDirector";
+import { CameraController, targetCamera, type CameraCommand } from "@/lib/theater/cameraController";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
-  agentWorkstations, buildingFor, cipherPosition, pickBuilding, regionFor, regions,
-  screenToWorld, worldCamera, worldTiles,
+  agentWorkstations, buildingFor, pickBuilding, regionFor, regions,
+  screenToWorld, worldTiles,
 } from "@/lib/theater/world";
 
 export type Entity = "resident" | "cipher" | "home" | "office" | "workplace" | "neighborhood" | AgentId;
-type CameraTarget = Entity | "overview";
 interface Props {
   seconds: RefObject<number>;
   animationSeconds: RefObject<number>;
   storyId?: string;
   journal: VillagePlayback;
   onActivityChange: (description: string | null) => void;
-  target: CameraTarget;
+  cameraCommand: CameraCommand;
+  seekRevision: number;
+  onManualCamera: () => void;
+  onCaptionChange: (caption: string | null) => void;
   selected: Entity | null;
-  select: (entity: Entity, storyId?: string) => void;
+  select: (entity: Entity | null, storyId?: string) => void;
   reducedMotion: boolean;
-}
-
-function geometry(actors: ActorPose[], target: CameraTarget, width: number, height: number, storyId?: string) {
-  const resident = actors.find(actor => actor.id === storyId);
-  let focus = null;
-  if (target === "cipher") {
-    const position = actors.find(actor => actor.id === "CIPHER") ?? cipherPosition;
-    focus = { x: position.x/TILE-4, y: position.y/TILE-3, w: 8, h: 6 };
-  }
-  if (target in agentWorkstations) {
-    const position = actors.find(actor => actor.id === target) ?? agentWorkstations[target as AgentId];
-    focus = { x: position.x/TILE-4, y: position.y/TILE-3, w: 8, h: 6 };
-  }
-  if (target === "resident" && resident) focus = { x: resident.x/TILE-5, y: resident.y/TILE-4, w: 10, h: 8 };
-  if (target === "home" || target === "office" || target === "workplace") focus = buildingFor(target, storyId);
-  if (target === "neighborhood") focus = regionFor(storyId);
-  const camera = worldCamera(width, height, focus ?? undefined);
-  return { resident, camera };
 }
 
 export function VillageStage(props: Props) {
@@ -63,29 +49,70 @@ export function VillageStage(props: Props) {
     const atlases = new Map([...["S1", "S2", "S3", "S4"], ...agentIds].map(id => [id, createCharacterAtlas(appearanceFor(id))]));
     let id = 0;
     let width = surface.clientWidth, height = surface.clientHeight;
-    let drawn = geometry([], "overview", width, height);
+    const controller = new CameraController(width, height);
+    let paintedCamera = controller.camera;
     let paintedActors: { id: string; x: number; y: number }[] = [];
     let journal = latest.current.journal;
     let interactions = new InteractionPlayback(journal);
+    let director = new CinematicDirector(journal);
+    let commandRevision = -1;
+    let lastSeek = -1;
+    let lastShot = "";
+    let lastCaption: string | null = null;
+    let previousFrame = performance.now();
+    let forceCut = false;
     let lastDescription: string | null = null;
     const resize = new ResizeObserver(([entry]) => {
       width = entry.contentRect.width;
       height = entry.contentRect.height;
+      controller.resize(width, height);
+      forceCut = true;
     });
     resize.observe(surface);
     const draw = () => {
-      const { seconds, storyId, target, selected, reducedMotion } = latest.current;
+      const { seconds, storyId, selected, reducedMotion, cameraCommand, seekRevision } = latest.current;
       const time = seconds.current;
+      const now = performance.now();
+      const dt = (now-previousFrame)/1000;
+      previousFrame = now;
       if (journal !== latest.current.journal) {
         journal = latest.current.journal;
         interactions = new InteractionPlayback(journal);
+        director = new CinematicDirector(journal);
+        forceCut = true;
       }
       const poses = interactions.sample(time);
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(width*dpr), h = Math.round(height*dpr);
       if (surface.width !== w || surface.height !== h) { surface.width = w; surface.height = h; }
-      drawn = geometry(poses, target, width, height, storyId);
-      const { camera } = drawn;
+      const newCommand = commandRevision !== cameraCommand.revision;
+      const seek = lastSeek !== seekRevision;
+      lastSeek = seekRevision;
+      if (newCommand) {
+        commandRevision = cameraCommand.revision;
+        if (cameraCommand.action === "zoom-in" || cameraCommand.action === "zoom-out") {
+          controller.zoom(cameraCommand.action === "zoom-in" ? 1.35 : 1/1.35, { x: width/2, y: height/2 });
+        } else controller.mode = cameraCommand.action === "cinematic" ? "cinematic" : "focus";
+      }
+      let caption: string | null = null;
+      if (controller.mode === "cinematic") {
+        const shot = director.update(time, now/1000, seek || newCommand);
+        const shotChanged = lastShot !== shot.key;
+        const desired = targetCamera(shot.target, shot.storyId, poses, width, height);
+        const displaced = Math.abs(desired.left-controller.camera.left) > width*0.35 || Math.abs(desired.top-controller.camera.top) > height*0.35;
+        if (!reducedMotion || shotChanged || seek || newCommand || forceCut || displaced)
+          controller.moveTo(desired, dt, reducedMotion || seek || newCommand || forceCut);
+        lastShot = shot.key;
+        caption = shot.caption ? `${shot.storyId && shot.target !== "neighborhood" ? shot.storyId+" · " : ""}${shot.caption}` : null;
+      } else if (controller.mode === "focus") {
+        const desired = targetCamera(cameraCommand.target, cameraCommand.storyId, poses, width, height);
+        const displaced = Math.abs(desired.left-controller.camera.left) > width*0.35 || Math.abs(desired.top-controller.camera.top) > height*0.35;
+        if (!reducedMotion || newCommand || forceCut || displaced)
+          controller.moveTo(desired, dt, reducedMotion || forceCut);
+      }
+      forceCut = false;
+      if (lastCaption !== caption) { lastCaption = caption; latest.current.onCaptionChange(caption); }
+      const camera = controller.camera;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#233e36";
       ctx.fillRect(0, 0, width, height);
@@ -93,6 +120,7 @@ export function VillageStage(props: Props) {
       ctx.scale(camera.scale, camera.scale);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(background, 0, 0);
+      paintedCamera = { ...camera };
       ctx.font = "bold 8px system-ui";
       ctx.textAlign = "center";
       for (const region of regions) {
@@ -130,7 +158,7 @@ export function VillageStage(props: Props) {
     draw();
     const pick = (e: MouseEvent) => {
       const rect = surface.getBoundingClientRect();
-      const point = screenToWorld({ x: e.clientX-rect.left, y: e.clientY-rect.top }, drawn.camera);
+      const point = screenToWorld({ x: e.clientX-rect.left, y: e.clientY-rect.top }, paintedCamera);
 
       const hit = (p: TilePoint) => Math.abs(p.x-point.x) <= 10 && point.y >= p.y-22 && point.y <= p.y+2;
       for (const actor of [...paintedActors].reverse()) {
@@ -141,14 +169,90 @@ export function VillageStage(props: Props) {
       const building = pickBuilding(point);
       if (building) return latest.current.select(building.kind, building.region === "HQ" ? undefined : building.region);
     };
-    surface.addEventListener("click", pick);
+    const pointers = new Map<number, TilePoint>();
+    let moved = false;
+    let down: TilePoint | null = null;
+    const pointAt = (event: PointerEvent | WheelEvent) => {
+      const rect = surface.getBoundingClientRect();
+      return { x: event.clientX-rect.left, y: event.clientY-rect.top };
+    };
+    const takeOver = () => {
+      controller.mode = "free";
+      commandRevision = latest.current.cameraCommand.revision;
+      forceCut = false;
+      latest.current.onManualCamera();
+    };
+    const pointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      surface.focus({ preventScroll: true });
+      surface.setPointerCapture(event.pointerId);
+      takeOver();
+      const point = pointAt(event);
+      pointers.set(event.pointerId, point);
+      if (pointers.size === 1) { moved = false; down = point; }
+      else moved = true;
+    };
+    const pointerMove = (event: PointerEvent) => {
+      const previous = pointers.get(event.pointerId);
+      if (!previous) return;
+      const before = [...pointers.values()];
+      const point = pointAt(event);
+      pointers.set(event.pointerId, point);
+      if (pointers.size === 2) {
+        moved = true;
+        const after = [...pointers.values()];
+        const midpoint = (points: TilePoint[]) => ({ x: (points[0].x+points[1].x)/2, y: (points[0].y+points[1].y)/2 });
+        const distance = (points: TilePoint[]) => Math.hypot(points[0].x-points[1].x, points[0].y-points[1].y);
+        const oldCenter = midpoint(before), newCenter = midpoint(after);
+        controller.pan(newCenter.x-oldCenter.x, newCenter.y-oldCenter.y);
+        controller.zoom(Math.max(1,distance(after))/Math.max(1,distance(before)), newCenter);
+      } else if (pointers.size === 1) {
+        if (down && Math.hypot(point.x-down.x, point.y-down.y) > 4) moved = true;
+        if (moved) controller.pan(point.x-previous.x, point.y-previous.y);
+      }
+    };
+    const pointerUp = (event: PointerEvent) => {
+      if (!pointers.has(event.pointerId)) return;
+      const click = pointers.size === 1 && !moved && event.type === "pointerup";
+      pointers.delete(event.pointerId);
+      if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId);
+      if (click) pick(event);
+    };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      takeOver();
+      controller.zoom(Math.exp(-Math.max(-200, Math.min(200,event.deltaY))*0.004), pointAt(event));
+    };
+    const keyDown = (event: KeyboardEvent) => {
+      const directions: Record<string, TilePoint> = { ArrowLeft:{x:40,y:0}, ArrowRight:{x:-40,y:0}, ArrowUp:{x:0,y:40}, ArrowDown:{x:0,y:-40} };
+      const direction = directions[event.key];
+      if (direction) { event.preventDefault(); takeOver(); controller.pan(direction.x,direction.y); }
+      if (["+", "=", "-"].includes(event.key)) {
+        event.preventDefault(); takeOver();
+        controller.zoom(event.key === "-" ? 1/1.3 : 1.3, { x:width/2,y:height/2 });
+      }
+      if (event.key === "0" || event.key === "Home") {
+        event.preventDefault(); takeOver(); latest.current.select(null);
+      }
+    };
+    surface.addEventListener("pointerdown", pointerDown);
+    surface.addEventListener("pointermove", pointerMove);
+    surface.addEventListener("pointerup", pointerUp);
+    surface.addEventListener("pointercancel", pointerUp);
+    surface.addEventListener("wheel", wheel, { passive: false });
+    surface.addEventListener("keydown", keyDown);
     return () => {
       cancelAnimationFrame(id);
       resize.disconnect();
-      surface.removeEventListener("click", pick);
+      surface.removeEventListener("pointerdown", pointerDown);
+      surface.removeEventListener("pointermove", pointerMove);
+      surface.removeEventListener("pointerup", pointerUp);
+      surface.removeEventListener("pointercancel", pointerUp);
+      surface.removeEventListener("wheel", wheel);
+      surface.removeEventListener("keydown", keyDown);
     };
   }, []);
   return <div className="village-stage" data-testid="theater-canvas-container">
-    <canvas ref={canvas} role="img" aria-label="Four life neighborhoods around agent headquarters. Use Inspect to select a building or character." />
+    <canvas ref={canvas} role="img" tabIndex={0} aria-label="Four life neighborhoods around agent headquarters. Drag or use arrow keys to pan, scroll or press plus and minus to zoom, and press Home for overview. Use Inspect to select a building or character." />
   </div>;
 }

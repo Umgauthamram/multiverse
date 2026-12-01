@@ -22,7 +22,8 @@ export class VillagePlayback {
       const state = reduceSceneState(previous.state, event, this.moments.length);
       const start = this.duration;
       this.moments.push({ state, event, start, storyId: event.scope.storyId ?? previous.storyId });
-      this.duration += event.verb === "SAY" || event.verb === "ROLL" ? 3 : 0.85;
+      this.duration += event.verb === "BOOT" ? 4.8 : event.verb === "FORK" ? 2.6 :
+        event.verb === "SAY" || event.verb === "ROLL" ? 3 : 0.85;
     }
   }
 

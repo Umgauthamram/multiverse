@@ -16,7 +16,8 @@
 .village-header select { max-width: 32vw; }
 .village-field { min-height: 0; position: relative; overflow: hidden; }
 .village-stage, .village-stage canvas { width: 100%; height: 100%; display: block; }
-.village-stage canvas { image-rendering: pixelated; }
+.village-stage canvas { image-rendering: pixelated; touch-action: none; cursor: grab; }
+.village-stage canvas:active { cursor: grabbing; }
 .village-tools { position: absolute; top: .65rem; left: .65rem; flex-wrap: wrap; font-size: .8rem; }
 .village-inspector, .village-caption, .village-log > div, .village-results {
   background: #20342ff5; border: 1px solid #647767; border-radius: .65rem;

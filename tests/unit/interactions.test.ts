@@ -126,13 +126,14 @@ describe("presentation interaction scheduler", () => {
     }
     expect(asleepAt).toBeGreaterThan(0);
     const lines = base.moments.slice(1).map(moment => formatLine(moment.event!));
-    const insertion = Math.ceil(asleepAt/0.85);
+    const nextMoment = base.moments.findIndex(moment => moment.start >= asleepAt);
+    const insertion = nextMoment-1;
     const interrupted = new VillagePlayback();
     interrupted.append([...lines.slice(0, insertion),
       '@S1/Q1 ROLL ev=promotion sev=pos title="Promotion"',
       ...lines.slice(insertion)]);
     const runtime = new InteractionPlayback(interrupted);
-    const time = insertion*0.85;
+    const time = base.moments[nextMoment].start;
     const before = runtime.sample(time-0.05).find(actor => actor.id === "S1")!;
     const after = runtime.sample(time+0.45).find(actor => actor.id === "S1")!;
     expect(Math.hypot(after.x-before.x, after.y-before.y)).toBeLessThan(4.001);

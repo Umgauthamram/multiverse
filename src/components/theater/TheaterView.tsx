@@ -8,6 +8,7 @@ import { OrderedSceneBuffer } from "@/lib/theater/orderedSceneBuffer";
 import { subscribeSceneStream } from "@/lib/scene/subscribeSceneStream";
 import { quarterRecording } from "@/lib/theater/quarterRecording";
 import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
+import type { CameraCommand } from "@/lib/theater/cameraController";
 import { VillageStage, type Entity } from "./VillageStage";
 import { LifeCards } from "./LifeCards";
 import { LiveTicker } from "./LiveTicker";
@@ -55,8 +56,11 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const [recording, setRecording] = useState(false);
   const [quiet, setQuiet] = useState(false);
   const [visualActivity, setVisualActivity] = useState<string | null>(null);
+  const [caption, setCaption] = useState<string | null>(null);
+  const [cameraCommand, setCameraCommand] = useState<CameraCommand>({ revision: 0, action: "cinematic", target: "overview" });
+  const [seekRevision, setSeekRevision] = useState(0);
   const moment = journal.moments[index] ?? journal.moments[0];
-  const { state, event } = moment;
+  const { state } = moment;
   const storyId = manual && branch ? branch : moment.storyId;
   const story = storyId ? state.stories[storyId] : undefined;
 
@@ -126,20 +130,22 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     seconds.current = journal.moments[next].start;
     setIndex(next);
     setCards(false);
+    setSeekRevision(revision => revision+1);
   }
   function select(entity: Entity | null, selectedStoryId?: string) {
     setManual(true);
     setBranch(selectedStoryId ?? storyId);
     setSelection(entity);
+    setCameraCommand(command => ({ revision: command.revision+1, action: "focus", target: entity ?? "overview", storyId: selectedStoryId ?? storyId }));
   }
-  const working = event?.verb === "CALC";
+  function resumeCinematic() {
+    setManual(false);
+    setSelection(null);
+    setCameraCommand(command => ({ ...command, revision: command.revision+1, action: "cinematic" }));
+  }
   const inspectedAgent = selection && selection in INITIAL_AGENTS ? state.agents[selection as AgentId] :
     selection === "cipher" ? state.agents.CIPHER : null;
-  const camera = manual ? selection ?? "overview" :
-    working ? "cipher" : event?.verb === "SAY" ? "resident" : "overview";
   const quarter = story?.quarter ?? 0;
-  const caption = event?.scope.storyId !== storyId ? null :
-    event?.verb === "SAY" ? story?.lastDiary : event?.verb === "ROLL" ? story?.currentEvent?.title : null;
   const recordedCash = journal.moments.slice(0, index+1).some(m =>
     m.event?.scope.storyId === storyId && (m.event?.verb === "CALC" || m.event?.verb === "END"));
   const playbackStatus = disconnected ? "Reconnecting" : state.isFinished ? "Simulation complete" :
@@ -148,7 +154,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     <header className="village-header">
       <h1>Multiverse Theater</h1>
       <select aria-label="Neighborhood" value={story?.storyId ?? ""} onChange={e => {
-        setManual(true); setBranch(e.target.value); setSelection("neighborhood");
+        select("neighborhood", e.target.value);
       }}>
         {!story && <option value="">Neighborhoods</option>}
         {Object.values(state.stories).map(s => <option key={s.storyId} value={s.storyId}>{s.storyId} · {s.label}</option>)}
@@ -157,21 +163,33 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
       {onExit ? <button onClick={onExit}>Exit</button> : <Link href="/">Exit</Link>}
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
-      <VillageStage seconds={seconds} storyId={storyId} journal={journal} target={camera}
+      <VillageStage seconds={seconds} storyId={storyId} journal={journal}
+        cameraCommand={cameraCommand} seekRevision={seekRevision}
+        onManualCamera={() => { setManual(true); setBranch(storyId); }} onCaptionChange={setCaption}
         animationSeconds={animationSeconds}
         onActivityChange={setVisualActivity} selected={selection} select={select} reducedMotion={!!reducedMotion || quiet} />
       <div className="village-tools">
         <button onClick={() => select(null)}>Overview</button>
+        <button aria-label="Zoom in" onClick={() => {
+          setManual(true); setBranch(storyId);
+          setCameraCommand(command => ({ ...command, revision: command.revision+1, action: "zoom-in" }));
+        }}>+</button>
+        <button aria-label="Zoom out" onClick={() => {
+          setManual(true); setBranch(storyId);
+          setCameraCommand(command => ({ ...command, revision: command.revision+1, action: "zoom-out" }));
+        }}>−</button>
         <select aria-label="Inspect" value={selection ?? ""} onChange={e => select(e.target.value as Entity)}>
           <option value="" disabled>Inspect…</option>
           {Object.entries(titles).filter(([key]) => key !== "cipher" && (key !== "resident" || story)).map(([key, title]) =>
             <option value={key} key={key}>{title}</option>)}
         </select>
-        {manual && <button onClick={() => { setManual(false); setSelection(null); }}>Resume cinematic</button>}
+        {manual && <button onClick={resumeCinematic}>Resume cinematic</button>}
       </div>
       {selection && <aside className="village-inspector" aria-label="Entity inspector">
         <button className="village-close" aria-label="Close inspector" onClick={() => setSelection(null)}>×</button>
         <h2>{titles[selection]}</h2>
+        {(selection === "resident" || selection in INITIAL_AGENTS || selection === "cipher") &&
+          <button onClick={() => select(selection, storyId)}>Follow character</button>}
         {visualActivity && <p>{visualActivity}</p>}
         {inspectedAgent ? <>
           <p>{inspectedAgent.role}</p>
@@ -186,7 +204,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
           {story.currentEvent && <p>{story.currentEvent.title}</p>}
         </> : <p>Awaiting branch creation.</p>}
       </aside>}
-      {caption && <div className="village-caption" role="status">{caption}</div>}
+      {!manual && caption && <div className="village-caption" role="status">{caption}</div>}
       {cards && state.isFinished && <div className="village-results">
         <button onClick={() => setCards(false)}>Return to world</button>
         <LifeCards stories={state.stories} onOpenTimeline={onOpenTimeline} onCompareAll={onRevealComplete}
