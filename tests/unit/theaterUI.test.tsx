@@ -197,7 +197,7 @@ describe("Phase 7: Theater UI, Live Ticker, Focus Camera & Accessibility", () =>
       expect(html).toContain("Reflective Simulation Engine, Not a Future Prediction");
 
       // Quarter Tracker
-      expect(html).toContain("Quarter");
+      expect(html).toContain("Opening");
       expect(html).toContain("Month");
 
       // Mobile Agent Office representation for 9 agents (Section 8.4)

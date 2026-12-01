@@ -45,6 +45,13 @@ export const villagePalettes: Record<string, VillagePalette> = {
 
 function furniture(tile: string, b: Brush) {
   switch (tile) {
+    case "H":
+      b(1,3,14,11,"#577b7a"); b(2,2,12,10,"#d6e3cf"); b(3,3,5,8,"#a3c8bf");
+      b(10,4,2,6,"#608e9c"); b(8,6,6,2,"#608e9c"); b(2,13,2,2,"#665647"); b(12,13,2,2,"#665647"); break;
+    case "G":
+      b(1,4,14,10,"#73583f"); b(2,2,12,10,"#c7a373");
+      for (let y=0;y<4;y++) for (let x=0;x<4;x++) b(4+x*2,3+y*2,2,2,(x+y)%2 ? "#537e70" : "#ead9ae");
+      b(2,13,2,2,"#665647"); b(12,13,2,2,"#665647"); break;
     case "B":
       b(1, 1, 14, 15, "#674d42"); b(2, 3, 12, 13, "#e4c7a1");
       b(3, 4, 10, 5, "#fff0cc"); b(2, 10, 12, 6, "#779ba1"); b(3, 11, 10, 1, "#aac5bc"); break;

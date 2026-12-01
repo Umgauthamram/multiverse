@@ -1,7 +1,7 @@
-import type { AgentId } from "./sceneState";
 import type { VillagePlayback } from "./villagePlayback";
+import type { Inspectable } from "./inspection";
 
-export type CameraTarget = "overview" | "resident" | "home" | "office" | "workplace" | "neighborhood" | "cipher" | AgentId;
+export type CameraTarget = "overview" | Inspectable;
 export interface Shot {
   key: string;
   start: number;

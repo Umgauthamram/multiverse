@@ -81,7 +81,7 @@ describe("presentation interaction scheduler", () => {
         }
       }
     }
-    expect(activities).toEqual(new Set(["walk", "rest", "eat", "idle", "work", "sleep"]));
+    expect(activities).toEqual(new Set(["walk", "rest", "eat", "idle", "work", "sleep", "sit"]));
     expect(JSON.stringify(log.moments)).toBe(before);
   });
   it("reconstructs mid-walk, furniture alignment and handoff state after backwards and forwards seeks", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { paintVillage, villagePalettes } from "@/lib/theater/villageArt";
 import { appearanceFor, createCharacterAtlas, drawAtlasCharacter } from "@/lib/theater/characterAtlas";
 import { INITIAL_AGENTS, type AgentId } from "@/lib/theater/sceneState";
@@ -10,9 +10,10 @@ import { CinematicDirector } from "@/lib/theater/cinematicDirector";
 import { CameraController, targetCamera, type CameraCommand } from "@/lib/theater/cameraController";
 import { dialogueAt, drawBubbles, placeBubbles } from "@/lib/theater/dialogueBubbles";
 import type { Inspectable } from "@/lib/theater/inspection";
+import { WorldMinimap } from "./WorldMinimap";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
-  agentWorkstations, buildingFor, pickBuilding, regionFor, regions,
+  agentWorkstations, buildingFor, buildings, pickBuilding, regionFor, regions,
   screenToWorld, worldTiles,
 } from "@/lib/theater/world";
 
@@ -30,10 +31,14 @@ interface Props {
   selected: Entity | null;
   select: (entity: Entity | null, storyId?: string) => void;
   reducedMotion: boolean;
+  mapOpen: boolean;
+  closeMap: () => void;
+  locate: (point: TilePoint) => void;
 }
 
 export function VillageStage(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [mapView,setMapView] = useState({camera:{left:0,top:0,scale:1},width:1,height:1});
   const latest = useRef(props);
   useEffect(() => { latest.current = props; }, [props]);
   useEffect(() => {
@@ -64,6 +69,7 @@ export function VillageStage(props: Props) {
     let previousFrame = performance.now();
     let forceCut = false;
     let lastDescription: string | null = null;
+    let lastMapUpdate = 0, lastMapKey = "";
     const resize = new ResizeObserver(([entry]) => {
       width = entry.contentRect.width;
       height = entry.contentRect.height;
@@ -92,7 +98,8 @@ export function VillageStage(props: Props) {
       lastSeek = seekRevision;
       if (newCommand) {
         commandRevision = cameraCommand.revision;
-        if (cameraCommand.action === "zoom-in" || cameraCommand.action === "zoom-out") {
+        if (cameraCommand.action === "locate" && cameraCommand.point) controller.locate(cameraCommand.point);
+        else if (cameraCommand.action === "zoom-in" || cameraCommand.action === "zoom-out") {
           controller.zoom(cameraCommand.action === "zoom-in" ? 1.35 : 1/1.35, { x: width/2, y: height/2 });
         } else controller.mode = cameraCommand.action === "cinematic" ? "cinematic" : "focus";
       }
@@ -114,6 +121,11 @@ export function VillageStage(props: Props) {
       }
       forceCut = false;
       const camera = controller.camera;
+      if (latest.current.mapOpen && now-lastMapUpdate > 100) {
+        const key = `${camera.left.toFixed(1)}/${camera.top.toFixed(1)}/${camera.scale.toFixed(3)}/${width}/${height}`;
+        if (key !== lastMapKey) { lastMapKey = key; setMapView({camera:{...camera},width,height}); }
+        lastMapUpdate = now;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#233e36";
       ctx.fillRect(0, 0, width, height);
@@ -132,10 +144,16 @@ export function VillageStage(props: Props) {
         ctx.fillStyle = "#fff1cc";
         ctx.fillText(region.id, x, y);
       }
-      if (selected === "home" || selected === "office" || selected === "workplace" || selected === "neighborhood") {
-        const p = selected === "neighborhood" ? regionFor(storyId) : buildingFor(selected, storyId);
+      if (selected && (["home","office","workplace","cafe","finance","clinic","recreation","neighborhood"].includes(selected))) {
+        const p = selected === "neighborhood" ? regionFor(storyId) : buildingFor(selected as Parameters<typeof buildingFor>[0], storyId);
         ctx.strokeStyle = "#fff1ad"; ctx.lineWidth = 1;
         ctx.strokeRect(p.x*TILE+0.5, p.y*TILE+0.5, p.w*TILE-1, p.h*TILE-1);
+      }
+      if (camera.scale >= 1.2) for (const building of buildings) {
+        ctx.font = "bold 5px system-ui";
+        const x = (building.x+building.w/2)*TILE, y = building.y*TILE+3;
+        ctx.fillStyle = "#20342f"; ctx.fillRect(building.x*TILE+2,y-6,building.w*TILE-4,8);
+        ctx.fillStyle = "#fff1cc"; ctx.fillText(building.name,x,y,building.w*TILE-6);
       }
       const actors = poses.map(pose => ({ ...pose,
         selected: pose.region === "HQ" ? selected === pose.id || (pose.id === "CIPHER" && selected === "cipher") :
@@ -157,7 +175,10 @@ export function VillageStage(props: Props) {
       // Screen-space labels share the camera transform used for the painted actors.
       ctx.setTransform(dpr,0,0,dpr,0,0);
       ctx.font = "12px system-ui";
-      const bubbles = placeBubbles(dialogueAt(journal,time),poses,camera,width,height,text => ctx.measureText(text).width);
+      const mapRect = latest.current.mapOpen ? surface.parentElement?.querySelector(".village-minimap")?.getBoundingClientRect() : null;
+      const rect = surface.getBoundingClientRect();
+      const obstacles = mapRect ? [{x:mapRect.left-rect.left,y:mapRect.top-rect.top,w:mapRect.width,h:mapRect.height}] : [];
+      const bubbles = placeBubbles(dialogueAt(journal,time),poses,camera,width,height,text => ctx.measureText(text).width,obstacles);
       drawBubbles(ctx,bubbles);
       if (bubbles.length) caption = null;
       if (lastCaption !== caption) { lastCaption = caption; latest.current.onCaptionChange(caption); }
@@ -261,6 +282,7 @@ export function VillageStage(props: Props) {
     };
   }, []);
   return <div className="village-stage" data-testid="theater-canvas-container">
-    <canvas ref={canvas} role="img" tabIndex={0} aria-label="Four life neighborhoods around agent headquarters. Drag or use arrow keys to pan, scroll or press plus and minus to zoom, and press Home for overview. Use Inspect to select a building or character." />
+    <canvas ref={canvas} role="img" tabIndex={0} aria-label="Four life neighborhoods around agent headquarters. Drag or use arrow keys to pan, scroll or press plus and minus to zoom, and press Home for overview. Space plays or pauses. M toggles the map. Use Inspect to select a building or character." />
+    {props.mapOpen && <WorldMinimap {...mapView} locate={props.locate} focus={id => props.select(id === "HQ" ? "office" : "neighborhood",id)} close={props.closeMap} />}
   </div>;
 }

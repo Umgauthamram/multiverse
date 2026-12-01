@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createMockSceneStream, type DemoScenario } from "@/lib/scene/mockSceneStream";
 import { VillagePlayback } from "@/lib/theater/villagePlayback";
@@ -10,6 +10,8 @@ import { quarterRecording } from "@/lib/theater/quarterRecording";
 import { INITIAL_AGENTS } from "@/lib/theater/sceneState";
 import { entityTitles as titles, inspectEntity } from "@/lib/theater/inspection";
 import { EntityInspector } from "./EntityInspector";
+import { playbackDate, significantMoments } from "@/lib/theater/worldHud";
+import type { TilePoint } from "@/lib/theater/village";
 import type { CameraCommand } from "@/lib/theater/cameraController";
 import { VillageStage, type Entity } from "./VillageStage";
 import { LifeCards } from "./LifeCards";
@@ -54,12 +56,33 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
   const [caption, setCaption] = useState<string | null>(null);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>({ revision: 0, action: "cinematic", target: "overview" });
   const [seekRevision, setSeekRevision] = useState(0);
+  const [mapOpen,setMapOpen] = useState(false);
+  const [fullscreen,setFullscreen] = useState(false);
+  const [fullscreenAvailable,setFullscreenAvailable] = useState(false);
+  const [fullscreenMessage,setFullscreenMessage] = useState<string | null>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const moment = journal.moments[index] ?? journal.moments[0];
   const { state } = moment;
   const storyId = manual && branch ? branch : moment.storyId;
   const story = storyId ? state.stories[storyId] : undefined;
   const inspection = useMemo(() => selection ? inspectEntity(journal,index,selection,storyId) : null, [journal,index,selection,storyId]);
   const inspectControl = useRef<HTMLSelectElement>(null);
+  const markers = useMemo(() => significantMoments(journal,duration),[journal,duration]);
+  const markerListId = useId();
+
+  useEffect(() => {
+    setFullscreenAvailable(!!shell.current?.requestFullscreen && document.fullscreenEnabled);
+    const changed = () => setFullscreen(document.fullscreenElement === shell.current);
+    document.addEventListener("fullscreenchange",changed);
+    return () => document.removeEventListener("fullscreenchange",changed);
+  },[]);
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement === shell.current) await document.exitFullscreen();
+      else await shell.current?.requestFullscreen();
+      setFullscreenMessage(null);
+    } catch { setFullscreenMessage("Fullscreen is unavailable in this browser. You can keep exploring here."); }
+  }
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -140,10 +163,19 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     setSelection(null);
     setCameraCommand(command => ({ ...command, revision: command.revision+1, action: "cinematic" }));
   }
-  const quarter = story?.quarter ?? 0;
+  function locate(point: TilePoint) {
+    setManual(true); setBranch(storyId);
+    setCameraCommand(command => ({...command,revision:command.revision+1,action:"locate",point}));
+  }
+  const quarter = state.stories[moment.storyId ?? ""]?.quarter ?? 0;
   const playbackStatus = disconnected ? "Reconnecting" : state.isFinished ? "Simulation complete" :
-    index === journal.moments.length-1 ? `Computing ${computation.waiting}` : "Playing recorded events";
-  return <div className={`village-shell ${className ?? ""}`} data-testid="theater-view">
+    !playing ? "Paused" : index === journal.moments.length-1 ? `Computing ${computation.waiting}` : "Playing recorded events";
+  return <div ref={shell} className={`village-shell ${className ?? ""}`} data-testid="theater-view" onKeyDown={event => {
+    if ((event.target as HTMLElement).tagName !== "CANVAS") return;
+    if (event.repeat) return;
+    if (event.code === "Space") { event.preventDefault(); setPlaying(value => !value); }
+    if (event.key.toLowerCase() === "m") { event.preventDefault(); setMapOpen(value => !value); }
+  }}>
     <header className="village-header">
       <h1>Multiverse Theater</h1>
       <select aria-label="Neighborhood" value={story?.storyId ?? ""} onChange={e => {
@@ -157,6 +189,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
     </header>
     <section className="village-field" aria-label="Interactive simulation world">
       <VillageStage seconds={seconds} storyId={storyId} journal={journal}
+        mapOpen={mapOpen} closeMap={() => setMapOpen(false)} locate={locate}
         cameraCommand={cameraCommand} seekRevision={seekRevision}
         onManualCamera={() => { setManual(true); setBranch(storyId); }} onCaptionChange={setCaption}
         animationSeconds={animationSeconds}
@@ -177,6 +210,7 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
             <option value={key} key={key}>{title}</option>)}
         </select>
         {manual && <button onClick={resumeCinematic}>Resume cinematic</button>}
+        <button aria-expanded={mapOpen} onClick={() => setMapOpen(value => !value)}>Map</button>
       </div>
       {selection && inspection && <EntityInspector model={inspection} activity={visualActivity}
         follow={selection === "resident" || selection in INITIAL_AGENTS || selection === "cipher" ? () => select(selection,storyId) : undefined}
@@ -194,9 +228,11 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
         {computation.checkpointReplay && " · Recorded quarter checkpoints"}
         {computation.issue && ` · ${computation.issue}`}
       </p>}
-      <label className="village-time">Quarter {quarter} · Month {quarter*3}
+      <label className="village-time">{playbackDate(quarter)}
         <input aria-label="Event timeline" type="range" min={0} max={journal.moments.length-1} value={index}
+          list={markerListId}
           onChange={e => { setPlaying(false); seek(Number(e.target.value)); }} />
+        <datalist id={markerListId}>{markers.map(marker => <option key={marker.index} value={marker.index} label={marker.label} />)}</datalist>
       </label>
       <div className="village-controls">
         <button onClick={() => { seek(1); setPlaying(true); }}>Restart</button>
@@ -206,17 +242,24 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
           setPlaying(!playing);
         }}>{playing ? "Pause" : "Play"}</button>
         <button aria-label="Next event" onClick={() => { seek(index+1); setPlaying(false); }}>›</button>
+        <select aria-label="Jump to recorded event" value="" onChange={event => { seek(Number(event.target.value)); setPlaying(false); }}>
+          <option value="" disabled>Key events…</option>
+          {markers.map(marker => <option key={marker.index} value={marker.index}>{marker.label}</option>)}
+        </select>
         <select aria-label="Playback speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
           {[0.5, 1, 2, 5, 10].map(n => <option key={n} value={n}>{n}×</option>)}
         </select>
         <button disabled={!duration} onClick={() => { seek(journal.moments.length-1); setPlaying(true); }}>Return to live</button>
         {state.isFinished && <button onClick={() => setCards(true)}>Life Cards</button>}
+        <button disabled={!fullscreenAvailable} onClick={toggleFullscreen}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
+        <span className="village-camera-mode">{manual ? "Manual camera" : "Cinematic camera"}</span>
         <details className="village-log"><summary>Agent activity</summary><div>
           <p>{Object.values(state.agents).map(a => a.name).join(" · ")}</p>
           <LiveTicker ticker={state.ticker} />
         </div></details>
         <span className="village-framing">Reflective Simulation Engine, Not a Future Prediction</span>
       </div>
+      {fullscreenMessage && <p role="status">{fullscreenMessage} <button aria-label="Dismiss fullscreen message" onClick={() => setFullscreenMessage(null)}>×</button></p>}
     </footer>
   </div>;
 }

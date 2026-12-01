@@ -1,7 +1,7 @@
 import type { CharacterActivity, Facing } from "./characterAtlas";
 import { facingFor } from "./characterAtlas";
 import { INITIAL_AGENTS, type AgentId } from "./sceneState";
-import { agentWorkstations, regionFor, type RegionId } from "./world";
+import { agentWorkstations, buildingFor, regionFor, type RegionId } from "./world";
 import { TILE, type TilePoint } from "./village";
 import { sameTile, stepNavigation, type NavigationActor } from "./worldNavigation";
 import type { VillagePlayback } from "./villagePlayback";
@@ -54,6 +54,7 @@ export interface ActorPose {
 
 export function residentTargets(region: RegionId): ActivityTarget[] {
   const origin = regionFor(region);
+  const cafe = buildingFor("cafe",region), recreation = buildingFor("recreation",region);
   const target = (x: number, y: number, activity: CharacterActivity, facing: Facing, name: string, offset?: TilePoint): ActivityTarget =>
     ({ tile: { x: origin.x+x, y: origin.y+y }, activity, facing, name, offset });
   return [
@@ -62,6 +63,8 @@ export function residentTargets(region: RegionId): ActivityTarget[] {
     target(9, 11, "idle", "south", "garden"),
     target(19, 4, "work", "north", "workplace desk"),
     target(4, 4, "sleep", "west", "bed", { x: -TILE, y: 0 }),
+    {tile:cafe.interaction,activity:"eat",facing:"west",name:"café table"},
+    {tile:recreation.interaction,activity:"sit",facing:"west",name:"recreation table"},
   ];
 }
 
@@ -144,7 +147,7 @@ export class InteractionPlayback {
       state.pendingMeeting = null;
       state.meeting.participants.forEach((id, i) => {
         const actor = state.actors.find(actor => actor.id === id)!;
-        assign(actor, { tile: { x: 31+i*2, y: 24 }, activity: "talk", facing: i === 0 ? "east" : "west", name: "collaboration area" }, state.meeting!.source);
+        assign(actor, { tile: { x: 31+i*2, y: regionFor("HQ").y+6 }, activity: "talk", facing: i === 0 ? "east" : "west", name: "collaboration area" }, state.meeting!.source);
       });
     }
     const meetingActors = state.actors.filter(actor => state.meeting?.participants.includes(actor.id as AgentId));

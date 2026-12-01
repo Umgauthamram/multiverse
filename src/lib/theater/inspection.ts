@@ -2,9 +2,10 @@ import type { ParsedSceneLine, SceneVerb } from "@/lib/scene/sceneLanguage";
 import { INITIAL_AGENTS, type AgentId } from "./sceneState";
 import type { VillagePlayback } from "./villagePlayback";
 
-export type Inspectable = "resident" | "cipher" | "home" | "office" | "workplace" | "neighborhood" | AgentId;
+export type Inspectable = "resident" | "cipher" | "home" | "office" | "workplace" | "neighborhood" | "cafe" | "finance" | "clinic" | "recreation" | AgentId;
 export const entityTitles: Record<Inspectable, string> = {
   home: "Garden house", office: "Agent headquarters", resident: "Resident", cipher: "CIPHER",
+  cafe:"Café",finance:"Finance office",clinic:"Clinic",recreation:"Recreation room",
   workplace: "Workplace", neighborhood: "Neighborhood", RONIN: "RONIN", SAGE: "SAGE",
   CIPHER: "CIPHER", MUSE: "MUSE", ATLAS: "ATLAS", FORGE: "FORGE", ECHO: "ECHO", SPARK: "SPARK", NEXUS: "NEXUS",
 };
@@ -94,9 +95,13 @@ export function inspectEntity(journal: VillagePlayback, cursor: number, entity: 
     description = "Shared workstations, research shelves and meeting table. Meetings visualize recorded agent handoffs.";
     fields.push({ label:"Map location",value:"HQ · agent headquarters" }, { label:"Agents",value:Object.keys(INITIAL_AGENTS).join(" · ") });
   } else {
-    description = entity === "home" ? "Home with kitchen, sofa and bedroom. Daily routines are ambient activity." :
+    const facilities: Partial<Record<Inspectable,string>> = {
+      cafe:"Neighborhood café with a table for breaks.",finance:"Neighborhood finance office with a service desk.",
+      clinic:"Neighborhood clinic with an examination couch.",recreation:"Neighborhood recreation room with a board-game table.",
+    };
+    description = facilities[entity] ?? (entity === "home" ? "Home with kitchen, sofa and bedroom. Daily routines are ambient activity." :
       entity === "workplace" ? "Workplace with shared desks. Explore the branch's recorded decision and events below." :
-      entity === "neighborhood" ? "Branch neighborhood with a home, workplace and garden." : "The resident represents this recorded life branch.";
+      entity === "neighborhood" ? "Branch neighborhood with a home, workplace, café, finance office, clinic, recreation room and garden." : "The resident represents this recorded life branch.");
     fields.push({ label:"Map location",value:storyId ? `${storyId} · ${entity === "resident" ? "Resident" : entityTitles[entity]}` : "No branch selected" });
     if (!story) return { title:entityTitles[entity],description,fields,history:[],diary:null };
     field("Decision","FORK","label"); field("Location","FORK","loc"); field("Persona","FORK","seed");

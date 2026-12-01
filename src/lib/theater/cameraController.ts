@@ -5,9 +5,10 @@ import type { CameraTarget } from "./cinematicDirector";
 import type { AgentId } from "./sceneState";
 export interface CameraCommand {
   revision: number;
-  action: "cinematic" | "focus" | "zoom-in" | "zoom-out";
+  action: "cinematic" | "focus" | "zoom-in" | "zoom-out" | "locate";
   target: CameraTarget;
   storyId?: string;
+  point?: TilePoint;
 }
 const topInset = (width: number, height: number) => Math.min(width < 650 ? 84 : 48, height*0.25);
 
@@ -18,7 +19,7 @@ export function targetCamera(target: CameraTarget, storyId: string | undefined, 
     const actor = actors.find(actor => actor.id === id) ?? agentWorkstations[id as AgentId];
     if (actor) bounds = { x: actor.x/TILE-5, y: actor.y/TILE-4, w: 10, h: 8 };
   }
-  if (target === "home" || target === "office" || target === "workplace") bounds = buildingFor(target, storyId);
+  if (["home","office","workplace","cafe","finance","clinic","recreation"].includes(target)) bounds = buildingFor(target as Parameters<typeof buildingFor>[0], storyId);
   if (target === "neighborhood") bounds = regionFor(storyId);
   const inset = topInset(width, height);
   const camera = worldCamera(width, Math.max(1,height-inset), bounds);
@@ -55,6 +56,11 @@ export class CameraController {
     this.mode = "free";
     this.camera = clampCamera({ ...this.camera, left: this.camera.left+dx, top: this.camera.top+dy }, this.width, this.height);
   }
+  locate(point: TilePoint) {
+    this.mode = "free";
+    const scale = Math.max(this.camera.scale,Math.min(this.width/worldWidth,this.height/worldHeight)*2);
+    this.camera = clampCamera({scale,left:this.width/2-point.x*scale,top:this.height/2-point.y*scale},this.width,this.height);
+  }
   zoom(factor: number, anchor: TilePoint) {
     this.mode = "free";
     const x = (anchor.x-this.camera.left)/this.camera.scale;
@@ -64,6 +70,7 @@ export class CameraController {
   }
   moveTo(target: WorldCamera, dt: number, cut: boolean) {
     if (this.mode === "free") return;
+    if (cut) { this.camera = clampCamera(target,this.width,this.height); return; }
     const amount = cut ? 1 : 1-Math.exp(-Math.max(0, Math.min(dt,0.1))*4);
     this.camera = clampCamera({
       scale: this.camera.scale+(target.scale-this.camera.scale)*amount,
