@@ -210,10 +210,13 @@ export class InteractionPlayback {
   sample(seconds: number): ActorPose[] {
     const time = Math.max(0, Math.min(seconds, this.journal.duration));
     const tick = Math.floor(time/MOVEMENT_STEP);
-    if (tick < this.state.tick) {
-      const checkpoint = Math.floor(tick/25)*25;
-      this.state = structuredClone(this.checkpoints.get(checkpoint) ?? this.checkpoints.get(0)!);
-      this.prediction = null;
+    if (tick < this.state.tick || tick-this.state.tick >= 25) {
+      let checkpoint = 0;
+      for (const cached of this.checkpoints.keys()) if (cached <= tick && cached > checkpoint) checkpoint = cached;
+      if (tick < this.state.tick || checkpoint > this.state.tick) {
+        this.state = structuredClone(this.checkpoints.get(checkpoint)!);
+        this.prediction = null;
+      }
     }
     while (this.state.tick < tick) {
       this.state = this.nextSnapshot();

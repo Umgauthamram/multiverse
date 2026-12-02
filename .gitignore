@@ -38,6 +38,7 @@ Thumbs.db
 # Upstash & Local DB scratch
 .upstash
 /scratch
+/.tmp/
 
 
 # Veeshree local config & secrets

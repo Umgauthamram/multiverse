@@ -1,9 +1,9 @@
 import type { Inspection } from "@/lib/theater/inspection";
 
-export function EntityInspector({ model, activity, follow, close }: {
-  model: Inspection; activity: string | null; follow?: () => void; close: () => void;
+export function EntityInspector({ model, activity, follow, close, inert = false }: {
+  model: Inspection; activity: string | null; follow?: () => void; close: () => void; inert?:boolean;
 }) {
-  return <aside className="village-inspector" aria-label="Entity inspector" onKeyDown={event => { if (event.key === "Escape") close(); }}>
+  return <aside inert={inert} className="village-inspector" aria-label="Entity inspector" onKeyDown={event => { if (event.key === "Escape") close(); }}>
     <button className="village-close" aria-label="Close inspector" onClick={close}>×</button>
     <h2>{model.title}</h2>
     {follow && <button onClick={follow}>Follow character</button>}

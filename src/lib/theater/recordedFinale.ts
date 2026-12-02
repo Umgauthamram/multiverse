@@ -10,7 +10,11 @@ export interface RecordedOutcome {
 export function finaleReady(journal: VillagePlayback, seconds: number) {
   const state = journal.moments.at(-1)!.state;
   const stories = Object.values(state.stories);
-  return state.isFinished && seconds >= journal.duration && stories.length === state.session?.stories && stories.every(story => story.finished);
+  const quarters = state.session?.quarters ?? 0;
+  return state.isFinished && seconds >= journal.duration && stories.length === state.session?.stories && quarters > 0 && stories.every(story => {
+    const completed = new Set(quarterCheckpoints(journal,story.storyId).map(point => point.quarter));
+    return story.finished && Array.from({length:quarters},(_,index) => index+1).every(quarter => completed.has(quarter));
+  });
 }
 export function recordedOutcomes(journal: VillagePlayback, cursor = journal.moments.length-1): RecordedOutcome[] {
   const state = journal.moments[cursor].state;

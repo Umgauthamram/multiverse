@@ -19,6 +19,7 @@
 .village-stage canvas { image-rendering: pixelated; touch-action: none; cursor: grab; }
 .village-stage canvas:active { cursor: grabbing; }
 .village-stage { position: relative; min-width: 0; min-height: 0; }
+.village-diagnostics { position: absolute; right: .5rem; bottom: .5rem; max-width: 280px; background: #102920ee; padding: .3rem; font: 10px/1.4 monospace; pointer-events: none; }
 .village-minimap { position: absolute; bottom: .65rem; left: .65rem; width: 160px; height: clamp(78px,calc(100% - 96px),210px); display: grid; grid-template-rows: auto minmax(0,1fr) auto; border: 1px solid #c0c5a1; border-radius: .5rem; background: #20342ff5; overflow: hidden; font-size: .7rem; }
 .village-minimap svg { width: 100%; height: 100%; min-height: 0; display: block; cursor: crosshair; touch-action: none; }
 .village-map-heading, .village-map-regions { display: flex; align-items: center; justify-content: space-between; padding: .25rem; gap: .15rem; }

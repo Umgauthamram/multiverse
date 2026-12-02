@@ -227,11 +227,11 @@ function WorldSession({ sessionId, streamUrl, useMock, reducedMotion, onRevealRe
         {manual && <button onClick={resumeCinematic}>Resume cinematic</button>}
         <button aria-expanded={mapOpen} onClick={() => setMapOpen(value => !value)}>Map</button>
       </div>
-      {selection && inspection && <EntityInspector model={inspection} activity={visualActivity}
+      {selection && inspection && <EntityInspector model={inspection} activity={visualActivity} inert={cards}
         follow={selection === "resident" || selection in INITIAL_AGENTS || selection === "cipher" ? () => select(selection,storyId) : undefined}
         close={() => { setSelection(null); inspectControl.current?.focus(); }} />}
       {!manual && caption && <div className="village-caption" role="status">{caption}</div>}
-      {drained && !cards && <div className="village-finale-banner" role="status">Recorded lives complete · Explore the world or open the results.</div>}
+      {drained && !cards && !selection && <div className="village-finale-banner" role="status">Recorded lives complete · Explore the world or open the results.</div>}
       {cards && drained && <RecordedResults journal={journal} cursor={index} sessionId={sessionId} demo={demo}
         tab={resultsTab} setTab={setResultsTab} close={() => {setCards(false);resultsControl.current?.focus();}} replay={() => {seek(1);setPlaying(true);}} />}
     </section>

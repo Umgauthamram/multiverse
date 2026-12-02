@@ -12,6 +12,7 @@ import { dialogueAt, drawBubbles, placeBubbles } from "@/lib/theater/dialogueBub
 import type { Inspectable } from "@/lib/theater/inspection";
 import { WorldMinimap } from "./WorldMinimap";
 import { worldEvolution,type WorldVariant } from "@/lib/theater/worldEvolution";
+import { RenderMetrics } from "@/lib/theater/renderMetrics";
 import { TILE, type TilePoint } from "@/lib/theater/village";
 import {
   agentWorkstations, buildingFor, buildings, pickBuilding, regionFor, regions,
@@ -40,6 +41,7 @@ interface Props {
 
 export function VillageStage(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const diagnosticOutput = useRef<HTMLOutputElement>(null);
   const [mapView,setMapView] = useState({camera:{left:0,top:0,scale:1},width:1,height:1});
   const latest = useRef(props);
   useEffect(() => { latest.current = props; }, [props]);
@@ -47,6 +49,11 @@ export function VillageStage(props: Props) {
     const surface = canvas.current;
     const ctx = surface?.getContext("2d", { alpha: false });
     if (!surface || !ctx) return;
+    const options = new URLSearchParams(window.location.search);
+    const profiling = options.has("perf");
+    if (diagnosticOutput.current) diagnosticOutput.current.hidden = !profiling;
+    const metrics = new RenderMetrics();
+    let reportedAt = 0;
     const background = document.createElement("canvas");
     const layer = background.getContext("2d");
     if (!layer) return;
@@ -82,7 +89,8 @@ export function VillageStage(props: Props) {
     });
     resize.observe(surface);
     const draw = () => {
-      const { seconds, storyId, selected, reducedMotion, cameraCommand, seekRevision } = latest.current;
+      const { seconds, storyId, selected, cameraCommand, seekRevision } = latest.current;
+      const reducedMotion = latest.current.reducedMotion || (profiling && options.get("motion") === "reduce");
       const time = seconds.current;
       const now = performance.now();
       const dt = (now-previousFrame)/1000;
@@ -95,7 +103,7 @@ export function VillageStage(props: Props) {
         forceCut = true;
       }
       const poses = interactions.sample(time);
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = profiling && options.get("renderDpr") === "2" ? 2 : window.devicePixelRatio || 1;
       const w = Math.round(width*dpr), h = Math.round(height*dpr);
       if (surface.width !== w || surface.height !== h) { surface.width = w; surface.height = h; }
       const newCommand = commandRevision !== cameraCommand.revision;
@@ -201,6 +209,16 @@ export function VillageStage(props: Props) {
       drawBubbles(ctx,bubbles);
       if (bubbles.length) caption = null;
       if (lastCaption !== caption) { lastCaption = caption; latest.current.onCaptionChange(caption); }
+      if (profiling) {
+        metrics.add(performance.now()-now,dt*1000);
+        if (diagnosticOutput.current && now-reportedAt > 1000) {
+          const sample = metrics.snapshot();
+          const bytes = background.width*background.height*4+[...atlases.values()].reduce((sum,atlas) => sum+atlas.width*atlas.height*4,0);
+          const heap = (performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize;
+          diagnosticOutput.current.textContent = `${sample.samples} frames · CPU p50 ${sample.cpuP50.toFixed(2)} / p95 ${sample.cpuP95.toFixed(2)} / p99 ${sample.cpuP99.toFixed(2)} ms · RAF p95 ${sample.frameP95.toFixed(2)} ms · Art ${(bytes/1048576).toFixed(2)} MiB · DPR ${dpr}${heap ? ` · Heap ${(heap/1048576).toFixed(1)} MiB` : ""}`;
+          reportedAt = now;
+        }
+      }
       id = requestAnimationFrame(draw);
     };
     draw();
@@ -302,6 +320,7 @@ export function VillageStage(props: Props) {
   }, []);
   return <div className="village-stage" data-testid="theater-canvas-container" inert={props.suspended}>
     <canvas ref={canvas} role="img" tabIndex={0} aria-label="Four life neighborhoods around agent headquarters. Drag or use arrow keys to pan, scroll or press plus and minus to zoom, and press Home for overview. Space plays or pauses. M toggles the map. Use Inspect to select a building or character." />
+    <output hidden className="village-diagnostics" ref={diagnosticOutput} aria-label="Rendering diagnostics" />
     {props.mapOpen && <WorldMinimap {...mapView} locate={props.locate} focus={id => props.select(id === "HQ" ? "office" : "neighborhood",id)} close={props.closeMap} />}
   </div>;
 }
